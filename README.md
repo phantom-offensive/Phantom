@@ -219,7 +219,7 @@ Always:
 
 ## Author
 
-**phantom-offensive** - [GitHub](https://github.com/phantom-c2)
+**phantom-offensive** - [GitHub](https://github.com/phantom-c2) | phantom-offensive@users.noreply.github.com
 
 ## License
 
