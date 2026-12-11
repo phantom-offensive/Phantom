@@ -36,6 +36,20 @@ www.{$C2_DOMAIN} {
         X-Content-Type-Options "nosniff"
         Referrer-Policy "no-referrer"
     }
+
+    # Strip Server + keep the same security headers on error responses too
+    handle_errors {
+        root * /srv
+        header {
+            -Server
+            -X-Powered-By
+            X-Frame-Options "SAMEORIGIN"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+        }
+        rewrite /error.html
+        file_server
+    }
 }
 
 # HTTP -> HTTPS redirect
