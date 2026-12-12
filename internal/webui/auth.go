@@ -2,29 +2,26 @@ package webui
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/phantom-c2/phantom/internal/db"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// WebAuth handles authentication for the Web UI.
+// WebAuth handles authentication for the Web UI. Users are persisted in SQLite;
+// only active sessions are kept in memory.
 type WebAuth struct {
+	db       *db.Database
 	mu       sync.RWMutex
-	users    map[string]*WebUser    // username -> user
 	sessions map[string]*WebSession // token -> session
-}
-
-type WebUser struct {
-	Username string `json:"username"`
-	PassHash string `json:"pass_hash"`
-	Salt     string `json:"salt"`
-	Role     string `json:"role"` // admin, operator, viewer
 }
 
 type WebSession struct {
@@ -35,42 +32,179 @@ type WebSession struct {
 	ExpiresAt time.Time
 }
 
-func NewWebAuth() *WebAuth {
-	wa := &WebAuth{
-		users:    make(map[string]*WebUser),
+var validRoles = map[string]bool{"admin": true, "operator": true, "viewer": true}
+
+func NewWebAuth(db *db.Database) *WebAuth {
+	return &WebAuth{
+		db:       db,
 		sessions: make(map[string]*WebSession),
 	}
-	// Default admin user — operator should change this
-	wa.CreateUser("admin", "phantom", "admin")
-	return wa
 }
 
-func (wa *WebAuth) CreateUser(username, password, role string) {
-	salt := randomHex(16)
-	hash := hashPass(password, salt)
-	wa.mu.Lock()
-	wa.users[username] = &WebUser{Username: username, PassHash: hash, Salt: salt, Role: role}
-	wa.mu.Unlock()
+// HasUsers reports whether at least one operator account exists.
+func (wa *WebAuth) HasUsers() bool {
+	n, err := wa.db.CountUsers()
+	return err == nil && n > 0
 }
 
-func (wa *WebAuth) Authenticate(username, password string) (string, error) {
-	wa.mu.RLock()
-	user, ok := wa.users[username]
-	wa.mu.RUnlock()
-
-	if !ok || bcrypt.CompareHashAndPassword([]byte(user.PassHash), []byte(password+user.Salt)) != nil {
-		return "", fmt.Errorf("invalid credentials")
+// SetupAdmin creates the first admin account (first-run only).
+func (wa *WebAuth) SetupAdmin(username, password string) error {
+	if wa.HasUsers() {
+		return errors.New("setup already complete")
 	}
+	return wa.CreateUser(username, password, "admin")
+}
+
+// CreateUser adds a new operator account.
+func (wa *WebAuth) CreateUser(username, password, role string) error {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return errors.New("username is required")
+	}
+	if len(password) < 6 {
+		return errors.New("password must be at least 6 characters")
+	}
+	if !validRoles[role] {
+		return errors.New("invalid role (admin, operator, viewer)")
+	}
+
+	existing, err := wa.db.GetUserByUsername(username)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return errors.New("username already exists")
+	}
+
+	salt := randomHex(16)
+	now := time.Now()
+	return wa.db.InsertUser(&db.User{
+		ID:        randomHex(16),
+		Username:  username,
+		PassHash:  hashPass(password, salt),
+		Salt:      salt,
+		Role:      role,
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+}
+
+// ListUsers returns all operator accounts.
+func (wa *WebAuth) ListUsers() ([]*db.User, error) {
+	return wa.db.ListUsers()
+}
+
+// CountAdmins returns the number of admin accounts.
+func (wa *WebAuth) CountAdmins() int {
+	n, _ := wa.db.CountAdmins()
+	return n
+}
+
+// DeleteUser removes an operator account.
+func (wa *WebAuth) DeleteUser(username string) error {
+	return wa.db.DeleteUser(username)
+}
+
+// ResetPassword sets a new password for a user (admin-driven reset).
+func (wa *WebAuth) ResetPassword(username, newPassword string) error {
+	if len(newPassword) < 6 {
+		return errors.New("password must be at least 6 characters")
+	}
+	u, err := wa.db.GetUserByUsername(username)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return errors.New("user not found")
+	}
+	salt := randomHex(16)
+	if err := wa.db.UpdateUserPassword(username, hashPass(newPassword, salt), salt); err != nil {
+		return err
+	}
+	// Invalidate any outstanding reset tokens for this user.
+	return wa.db.DeletePasswordResetsForUser(username)
+}
+
+// CreatePasswordReset generates a single-use reset token for username. It
+// returns an empty token when the user does not exist so callers can respond
+// identically and avoid username enumeration.
+func (wa *WebAuth) CreatePasswordReset(username string) (string, error) {
+	u, err := wa.db.GetUserByUsername(username)
+	if err != nil {
+		return "", err
+	}
+	if u == nil {
+		return "", nil
+	}
+	token := randomHex(32)
+	hash := sha256.Sum256([]byte(token))
+	if err := wa.db.InsertPasswordReset(hex.EncodeToString(hash[:]), username, time.Now().Add(15*time.Minute)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// ResetTokenValid reports whether a reset token exists and is still redeemable.
+func (wa *WebAuth) ResetTokenValid(token string) bool {
+	rec, err := wa.validateResetToken(token)
+	return err == nil && rec != nil && !rec.Used && time.Now().Before(rec.ExpiresAt)
+}
+
+// CompletePasswordReset validates a reset token and sets a new password.
+func (wa *WebAuth) CompletePasswordReset(token, newPassword string) error {
+	rec, err := wa.validateResetToken(token)
+	if err != nil {
+		return err
+	}
+	if rec == nil || rec.Used || time.Now().After(rec.ExpiresAt) {
+		return errors.New("invalid or expired reset link")
+	}
+	if err := wa.ResetPassword(rec.Username, newPassword); err != nil {
+		return err
+	}
+	return wa.db.MarkPasswordResetUsed(rec.TokenHash)
+}
+
+func (wa *WebAuth) validateResetToken(token string) (*db.PasswordReset, error) {
+	hash := sha256.Sum256([]byte(token))
+	return wa.db.GetPasswordReset(hex.EncodeToString(hash[:]))
+}
+
+// ChangePassword verifies the current password and sets a new one.
+func (wa *WebAuth) ChangePassword(username, currentPassword, newPassword string) error {
+	u, err := wa.db.GetUserByUsername(username)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return errors.New("user not found")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(u.PassHash), []byte(currentPassword+u.Salt)) != nil {
+		return errors.New("current password is incorrect")
+	}
+	return wa.ResetPassword(username, newPassword)
+}
+
+func (wa *WebAuth) Authenticate(username, password string) (string, string, error) {
+	u, err := wa.db.GetUserByUsername(username)
+	if err != nil {
+		return "", "", err
+	}
+	if u == nil || bcrypt.CompareHashAndPassword([]byte(u.PassHash), []byte(password+u.Salt)) != nil {
+		return "", "", errors.New("invalid credentials")
+	}
+
+	_ = wa.db.TouchUserLogin(u.Username)
 
 	token := randomHex(32)
 	wa.mu.Lock()
 	wa.sessions[token] = &WebSession{
-		Token: token, Username: username, Role: user.Role,
+		Token: token, Username: u.Username, Role: u.Role,
 		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(24 * time.Hour),
 	}
 	wa.mu.Unlock()
 
-	return token, nil
+	return token, u.Role, nil
 }
 
 func (wa *WebAuth) ValidateRequest(r *http.Request) *WebSession {
@@ -121,10 +255,28 @@ func (wa *WebAuth) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// AdminMiddleware restricts a route to admin-role sessions.
+func (wa *WebAuth) AdminMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		session := wa.ValidateRequest(r)
+		if session == nil || session.Role != "admin" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":"admin privileges required"}`)
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, loginPageHTML)
+		if wa.HasUsers() {
+			fmt.Fprint(w, loginPageHTML)
+		} else {
+			fmt.Fprint(w, setupPageHTML)
+		}
 		return
 	}
 
@@ -142,7 +294,7 @@ func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		req.Password = r.FormValue("password")
 	}
 
-	token, err := wa.Authenticate(req.Username, req.Password)
+	token, _, err := wa.Authenticate(req.Username, req.Password)
 	if err != nil {
 		if contentType == "application/json" {
 			w.Header().Set("Content-Type", "application/json")
@@ -177,6 +329,86 @@ func (wa *WebAuth) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: "phantom_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil})
 	http.Redirect(w, r, "/login", 302)
+}
+
+// HandleMe returns the current authenticated operator.
+func (wa *WebAuth) HandleMe(w http.ResponseWriter, r *http.Request) {
+	session := wa.ValidateRequest(r)
+	if session == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":"not authenticated"}`)
+		return
+	}
+	writeJSON(w, map[string]string{"username": session.Username, "role": session.Role})
+}
+
+// HandleSetup creates the first admin account when no users exist.
+func (wa *WebAuth) HandleSetup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	if wa.HasUsers() {
+		writeJSON(w, map[string]string{"error": "setup already complete"})
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if req.Password != req.Confirm {
+		writeJSON(w, map[string]string{"error": "passwords do not match"})
+		return
+	}
+	if err := wa.SetupAdmin(req.Username, req.Password); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	token, _, err := wa.Authenticate(req.Username, req.Password)
+	if err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: "phantom_session", Value: token, Path: "/",
+		MaxAge: 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: r.TLS != nil,
+	})
+	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+// HandleChangePassword changes the current operator's password.
+func (wa *WebAuth) HandleChangePassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	session := wa.ValidateRequest(r)
+	if session == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":"not authenticated"}`)
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if err := wa.ChangePassword(session.Username, req.CurrentPassword, req.NewPassword); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]string{"status": "ok"})
 }
 
 func (wa *WebAuth) GetOnlineOperators() []string {
@@ -247,7 +479,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
-<div class="foot">Phantom C2 Framework</div>
+<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a></div>
 </div>
 </div>
 </body></html>`
@@ -292,7 +524,50 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
-<div class="foot">Phantom C2 Framework</div>
+<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a></div>
 </div>
 </div>
+</body></html>`
+
+
+const setupPageHTML = `<!DOCTYPE html><html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phantom C2 — Setup</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
+.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
+.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
+h1{font-size:24px;font-weight:800;margin-bottom:6px}
+.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
+.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
+.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
+.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
+.btn:hover{filter:brightness(1.12)}
+.error{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
+</style></head><body>
+<div class="bg"></div>
+<div class="card">
+<h1>First-Time Setup</h1>
+<div class="sub">Create the administrator account for this Phantom C2 instance.</div>
+<div class="error" id="err"></div>
+<div class="field"><label>Username</label><input id="username" autofocus required></div>
+<div class="field"><label>Password</label><input id="password" type="password" required></div>
+<div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
+<button class="btn" onclick="doSetup()">Create Admin Account</button>
+</div>
+<script>
+async function doSetup(){
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+  const confirm = document.getElementById('confirm').value;
+  const err = document.getElementById('err');
+  err.style.display = 'none';
+  const resp = await fetch('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password, confirm})});
+  const data = await resp.json();
+  if (!resp.ok || data.error) { err.textContent = data.error || 'Setup failed'; err.style.display = 'block'; return; }
+  window.location.href = '/';
+}
+</script>
 </body></html>`

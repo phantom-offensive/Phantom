@@ -105,6 +105,25 @@ func (db *Database) migrate() error {
 			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 
+		`CREATE TABLE IF NOT EXISTS users (
+			id         TEXT PRIMARY KEY,
+			username   TEXT NOT NULL UNIQUE,
+			pass_hash  TEXT NOT NULL,
+			salt       TEXT NOT NULL,
+			role       TEXT NOT NULL DEFAULT 'operator',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			last_login DATETIME DEFAULT NULL
+		)`,
+
+		`CREATE TABLE IF NOT EXISTS password_resets (
+			token_hash TEXT PRIMARY KEY,
+			username   TEXT NOT NULL,
+			expires_at DATETIME NOT NULL,
+			used       INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+
 		// v2 migrations — safe to re-run (ALTER TABLE is idempotent via IGNORE)
 		`ALTER TABLE agents ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE agents ADD COLUMN implant_id TEXT NOT NULL DEFAULT ''`,

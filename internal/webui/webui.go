@@ -25,7 +25,7 @@ type WebUI struct {
 
 // New creates a new WebUI instance.
 func New(srv *server.Server, bindAddr string) *WebUI {
-	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth()}
+	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth(srv.DB)}
 	// Wire DB to payload history so records survive server restarts
 	if srv.DB != nil {
 		payloadDB = srv.DB
@@ -40,6 +40,22 @@ func (w *WebUI) Start() error {
 	// Auth pages (no auth required)
 	mux.HandleFunc("/login", w.auth.HandleLogin)
 	mux.HandleFunc("/logout", w.auth.HandleLogout)
+
+	// Password reset (no auth required)
+	mux.HandleFunc("/forgot", w.auth.HandleForgot)
+	mux.HandleFunc("/api/forgot", w.auth.HandleForgotSubmit)
+	mux.HandleFunc("/reset", w.auth.HandleReset)
+	mux.HandleFunc("/api/reset", w.auth.HandleResetSubmit)
+
+	// Setup + account endpoints
+	mux.HandleFunc("/api/setup", w.auth.HandleSetup)
+	mux.HandleFunc("/api/auth/me", w.auth.HandleMe)
+	mux.HandleFunc("/api/auth/password", w.auth.HandleChangePassword)
+
+	// User management (admin only)
+	mux.HandleFunc("/api/users", w.auth.AdminMiddleware(w.handleUsers))
+	mux.HandleFunc("/api/users/delete", w.auth.AdminMiddleware(w.handleUserDelete))
+	mux.HandleFunc("/api/users/reset", w.auth.AdminMiddleware(w.handleUserReset))
 
 	// Dashboard (auth required)
 	mux.HandleFunc("/", w.auth.AuthMiddleware(w.handleDashboard))

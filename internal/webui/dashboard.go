@@ -575,6 +575,7 @@ tr.clickable { cursor: pointer; }
     <button class="sidebar-btn" onclick="nav('templates')" title="Command Templates">📑<span class="sb-label">Templates</span></button>
     <button class="sidebar-btn" onclick="nav('audit')" title="Audit Log">📝<span class="sb-label">Audit</span></button>
     <button class="sidebar-btn" onclick="nav('events')" title="Events">📜<span class="sb-label">Events</span></button>
+    <button class="sidebar-btn" id="nav-users" style="display:none" onclick="nav('users')" title="Users">👥<span class="sb-label">Users</span></button>
     <button class="sidebar-btn" onclick="nav('settings')" title="Settings">⚙️<span class="sb-label">Settings</span></button>
     <button class="sidebar-btn" onclick="nav('diagnostics')" title="Diagnostics">🩺<span class="sb-label">Diagnostics</span></button>
     <button class="sidebar-btn" onclick="nav('redirector')" title="Redirector">🔄<span class="sb-label">Redirector</span></button>
@@ -1639,8 +1640,59 @@ make debug      # console + test harness</pre>
       </div>
     </div>
 
+    <!-- ══════ USERS ══════ -->
+    <div id="p-users" class="page">
+      <div class="card">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+          <h3><span>👥</span> Operator Accounts</h3>
+          <button class="qbtn" onclick="loadUsers()" style="font-size:11px">Refresh</button>
+        </div>
+        <div class="card-body">
+          <div id="users-status" style="font-size:12px;margin-bottom:12px"></div>
+          <table>
+            <thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Last Login</th><th>Actions</th></tr></thead>
+            <tbody id="users-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-header"><h3><span>➕</span> Create Account</h3></div>
+        <div class="card-body padded">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px;align-items:end">
+            <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Username</label><input id="nu-username" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
+            <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Password</label><input id="nu-password" type="password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
+            <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Role</label>
+              <select id="nu-role" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px">
+                <option value="operator">operator</option>
+                <option value="viewer">viewer</option>
+                <option value="admin">admin</option>
+              </select>
+            </div>
+            <button class="btn" onclick="createUser()" style="padding:8px 14px;font-size:12px">Create</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="p-settings" class="page">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+
+        <!-- Change Password -->
+        <div class="card">
+          <div class="card-header"><h3><span>🔑</span> Change Password</h3></div>
+          <div class="card-body padded">
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Update your own login password.</p>
+            <label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Current Password</label>
+            <input id="pw-current" type="password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box;margin-bottom:12px">
+            <label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">New Password</label>
+            <input id="pw-new" type="password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box">
+            <div style="display:flex;gap:8px;margin-top:12px">
+              <button class="qbtn" onclick="changeMyPassword()" style="font-size:12px">Update Password</button>
+            </div>
+            <div id="pw-status" style="margin-top:10px;font-size:12px"></div>
+          </div>
+        </div>
 
         <!-- Appearance -->
         <div class="card">
@@ -1840,6 +1892,7 @@ function nav(page) {
   if (btn) btn.classList.add('active');
   if (page === 'terminal') document.getElementById('term-input').focus();
   if (page === 'settings') { loadWebhook(); renderThemeSwatches(); }
+  if (page === 'users') loadUsers();
 }
 
 // ──── Helpers ────
@@ -5266,7 +5319,97 @@ async function removeAgent(agentId) {
   } catch(e) { alert('Error: ' + e.message); }
 }
 
+// ──── Users & Account ────
+async function fetchMe() {
+  try {
+    const r = await fetch('/api/auth/me');
+    window._me = r.ok ? await r.json() : null;
+    if (window._me && window._me.role === 'admin') {
+      const btn = document.getElementById('nav-users');
+      if (btn) btn.style.display = '';
+    }
+  } catch(e) { window._me = null; }
+}
+
+function roleBadge(role) {
+  const colors = { admin:'#8b5cf6', operator:'#22d3ee', viewer:'#64748b' };
+  const c = colors[role] || '#64748b';
+  return '<span style="color:'+c+';text-transform:capitalize">'+escHtml(role)+'</span>';
+}
+
+async function loadUsers() {
+  const st = document.getElementById('users-status');
+  let data = [];
+  try { data = await fetchJ('/api/users'); } catch(e) {}
+  if (data && data.error) { st.textContent = data.error; st.style.color = '#f43f5e'; return; }
+  const me = (window._me && window._me.username) || '';
+  const tbody = document.getElementById('users-table');
+  tbody.innerHTML = (data || []).map(function(u) {
+    const self = u.username === me;
+    return '<tr>' +
+      '<td>' + escHtml(u.username) + (self ? ' <span style="color:var(--text-muted);font-size:10px">(you)</span>' : '') + '</td>' +
+      '<td>' + roleBadge(u.role) + '</td>' +
+      '<td>' + escHtml(u.created_at || '') + '</td>' +
+      '<td>' + escHtml(u.last_login || '—') + '</td>' +
+      '<td>' +
+        '<button class="qbtn" style="font-size:11px;margin-right:6px" onclick="promptResetPassword(\'' + escAttr(u.username) + '\')">Reset PW</button>' +
+        (self ? '' : '<button class="qbtn" style="font-size:11px;color:#f43f5e" onclick="deleteUser(\'' + escAttr(u.username) + '\')">Delete</button>') +
+      '</td>' +
+    '</tr>';
+  }).join('');
+}
+
+function setUsersStatus(msg, isErr) {
+  const el = document.getElementById('users-status');
+  el.textContent = msg;
+  el.style.color = isErr ? '#f43f5e' : '#34d399';
+}
+
+async function createUser() {
+  const username = document.getElementById('nu-username').value.trim();
+  const password = document.getElementById('nu-password').value;
+  const role = document.getElementById('nu-role').value;
+  if (!username || !password) { setUsersStatus('Username and password are required', true); return; }
+  const resp = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password, role})});
+  const data = await resp.json();
+  setUsersStatus(data.error || 'Account created', !!data.error);
+  if (!data.error) {
+    document.getElementById('nu-username').value = '';
+    document.getElementById('nu-password').value = '';
+    loadUsers();
+  }
+}
+
+async function deleteUser(username) {
+  if (!confirm('Delete account "' + username + '"?')) return;
+  const resp = await fetch('/api/users/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username})});
+  const data = await resp.json();
+  setUsersStatus(data.error || 'Account deleted', !!data.error);
+  if (!data.error) loadUsers();
+}
+
+async function promptResetPassword(username) {
+  const password = prompt('New password for ' + username + ' (min 6 chars):');
+  if (!password) return;
+  const resp = await fetch('/api/users/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password})});
+  const data = await resp.json();
+  setUsersStatus(data.error || 'Password reset for ' + username, !!data.error);
+}
+
+async function changeMyPassword() {
+  const current_password = document.getElementById('pw-current').value;
+  const new_password = document.getElementById('pw-new').value;
+  const st = document.getElementById('pw-status');
+  if (!current_password || !new_password) { st.textContent = 'Both fields are required'; st.style.color = '#f43f5e'; return; }
+  const resp = await fetch('/api/auth/password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({current_password, new_password})});
+  const data = await resp.json();
+  st.textContent = data.error || 'Password updated';
+  st.style.color = data.error ? '#f43f5e' : '#34d399';
+  if (!data.error) { document.getElementById('pw-current').value = ''; document.getElementById('pw-new').value = ''; }
+}
+
 // ──── Init ────
+fetchMe();
 loadAPIKeys();
 loadTaskQueue();
 loadPayloadHistory();
