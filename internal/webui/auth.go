@@ -47,7 +47,7 @@ func (wa *WebAuth) HasUsers() bool {
 	return err == nil && n > 0
 }
 
-// SetupAdmin creates the first admin account (first-run only).
+// SetupAdmin creates the first user account (admin role, first-run only).
 func (wa *WebAuth) SetupAdmin(username, password string) error {
 	if wa.HasUsers() {
 		return errors.New("setup already complete")
@@ -343,7 +343,7 @@ func (wa *WebAuth) HandleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"username": session.Username, "role": session.Role})
 }
 
-// HandleSetup creates the first admin account when no users exist.
+// HandleSetup creates the first user account when no users exist.
 func (wa *WebAuth) HandleSetup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
@@ -532,7 +532,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 
 const setupPageHTML = `<!DOCTYPE html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Phantom C2 — Setup</title>
+<title>Phantom C2 — First-Time User Account Setup</title>
 <style>*{margin:0;padding:0;box-sizing:border-box}
 body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
 .bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
@@ -549,13 +549,13 @@ h1{font-size:24px;font-weight:800;margin-bottom:6px}
 </style></head><body>
 <div class="bg"></div>
 <div class="card">
-<h1>First-Time Setup</h1>
-<div class="sub">Create the administrator account for this Phantom C2 instance.</div>
+<h1>First-Time User Account Setup</h1>
+<div class="sub">Create the first user account for this Phantom C2 instance.</div>
 <div class="error" id="err"></div>
 <div class="field"><label>Username</label><input id="username" autofocus required></div>
 <div class="field"><label>Password</label><input id="password" type="password" required></div>
 <div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
-<button class="btn" onclick="doSetup()">Create Admin Account</button>
+<button class="btn" onclick="doSetup()">Create Account</button>
 </div>
 <script>
 async function doSetup(){
