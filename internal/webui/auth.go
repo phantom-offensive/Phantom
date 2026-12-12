@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/phantom-c2/phantom/internal/audit"
 	"github.com/phantom-c2/phantom/internal/db"
+	"github.com/phantom-c2/phantom/internal/server"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -20,6 +23,7 @@ import (
 // only active sessions are kept in memory.
 type WebAuth struct {
 	db       *db.Database
+	smtp     server.SMTPConfig
 	mu       sync.RWMutex
 	sessions map[string]*WebSession // token -> session
 }
@@ -34,9 +38,20 @@ type WebSession struct {
 
 var validRoles = map[string]bool{"admin": true, "operator": true, "viewer": true}
 
-func NewWebAuth(db *db.Database) *WebAuth {
+// validEmail performs a lightweight sanity check on an email address.
+func validEmail(email string) bool {
+	email = strings.TrimSpace(email)
+	if email == "" || len(email) > 254 {
+		return false
+	}
+	at := strings.Index(email, "@")
+	return at > 0 && at < len(email)-1 && strings.Contains(email[at+1:], ".")
+}
+
+func NewWebAuth(db *db.Database, smtp server.SMTPConfig) *WebAuth {
 	return &WebAuth{
 		db:       db,
+		smtp:     smtp,
 		sessions: make(map[string]*WebSession),
 	}
 }
@@ -48,18 +63,22 @@ func (wa *WebAuth) HasUsers() bool {
 }
 
 // SetupAdmin creates the first user account (admin role, first-run only).
-func (wa *WebAuth) SetupAdmin(username, password string) error {
+func (wa *WebAuth) SetupAdmin(username, email, password string) error {
 	if wa.HasUsers() {
 		return errors.New("setup already complete")
 	}
-	return wa.CreateUser(username, password, "admin")
+	return wa.CreateUser(username, email, password, "admin")
 }
 
 // CreateUser adds a new operator account.
-func (wa *WebAuth) CreateUser(username, password, role string) error {
+func (wa *WebAuth) CreateUser(username, email, password, role string) error {
 	username = strings.TrimSpace(username)
+	email = strings.TrimSpace(email)
 	if username == "" {
 		return errors.New("username is required")
+	}
+	if !validEmail(email) {
+		return errors.New("a valid email address is required")
 	}
 	if len(password) < 6 {
 		return errors.New("password must be at least 6 characters")
@@ -81,6 +100,7 @@ func (wa *WebAuth) CreateUser(username, password, role string) error {
 	return wa.db.InsertUser(&db.User{
 		ID:        randomHex(16),
 		Username:  username,
+		Email:     email,
 		PassHash:  hashPass(password, salt),
 		Salt:      salt,
 		Role:      role,
@@ -125,23 +145,74 @@ func (wa *WebAuth) ResetPassword(username, newPassword string) error {
 	return wa.db.DeletePasswordResetsForUser(username)
 }
 
-// CreatePasswordReset generates a single-use reset token for username. It
-// returns an empty token when the user does not exist so callers can respond
-// identically and avoid username enumeration.
-func (wa *WebAuth) CreatePasswordReset(username string) (string, error) {
+// SetUserEmail updates a user's email address (admin action).
+func (wa *WebAuth) SetUserEmail(username, email string) error {
+	email = strings.TrimSpace(email)
+	if !validEmail(email) {
+		return errors.New("a valid email address is required")
+	}
 	u, err := wa.db.GetUserByUsername(username)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if u == nil {
-		return "", nil
+		return errors.New("user not found")
 	}
+	return wa.db.UpdateUserEmail(username, email)
+}
+
+// RequestPasswordReset generates a single-use reset token for the account
+// matching identifier (username or email) and delivers the reset link by email.
+// It returns nil even when the account does not exist, has no email on file,
+// or email sending fails, so callers can respond identically and avoid
+// username enumeration.
+func (wa *WebAuth) RequestPasswordReset(identifier, baseURL string) error {
+	identifier = strings.TrimSpace(identifier)
+	if identifier == "" {
+		return nil
+	}
+
+	u, err := wa.db.GetUserByUsername(identifier)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		u, err = wa.db.GetUserByEmail(identifier)
+		if err != nil {
+			return err
+		}
+	}
+	if u == nil {
+		return nil
+	}
+	if u.Email == "" {
+		log.Printf("[password-reset] user %q has no email on file; cannot send reset link", u.Username)
+		return nil
+	}
+
 	token := randomHex(32)
 	hash := sha256.Sum256([]byte(token))
-	if err := wa.db.InsertPasswordReset(hex.EncodeToString(hash[:]), username, time.Now().Add(15*time.Minute)); err != nil {
-		return "", err
+	if err := wa.db.InsertPasswordReset(hex.EncodeToString(hash[:]), u.Username, time.Now().Add(15*time.Minute)); err != nil {
+		return err
 	}
-	return token, nil
+
+	link := strings.TrimRight(baseURL, "/") + "/reset?token=" + token
+	body := fmt.Sprintf("A password reset was requested for your Phantom C2 account (%s).\n\n"+
+		"To reset your password, open this link within 15 minutes:\n%s\n\n"+
+		"If you did not request this, you can ignore this email.\n", u.Username, link)
+
+	if smtpEnabled(wa.smtp) {
+		if err := sendResetEmail(wa.smtp, u.Email, "Phantom C2 password reset", body); err != nil {
+			log.Printf("[password-reset] failed to email reset link for %q (%s): %v", u.Username, u.Email, err)
+		} else {
+			log.Printf("[password-reset] reset link emailed to %q (%s)", u.Username, u.Email)
+		}
+	}
+
+	// Always also log the link to the console as an operator fallback.
+	log.Printf("[password-reset] user=%q reset link: %s", u.Username, link)
+	audit.Add("system", "", "password reset request", u.Username)
+	return nil
 }
 
 // ResetTokenValid reports whether a reset token exists and is still redeemable.
@@ -355,6 +426,7 @@ func (wa *WebAuth) HandleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Username string `json:"username"`
+		Email    string `json:"email"`
 		Password string `json:"password"`
 		Confirm  string `json:"confirm"`
 	}
@@ -366,7 +438,7 @@ func (wa *WebAuth) HandleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"error": "passwords do not match"})
 		return
 	}
-	if err := wa.SetupAdmin(req.Username, req.Password); err != nil {
+	if err := wa.SetupAdmin(req.Username, req.Email, req.Password); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
@@ -553,6 +625,7 @@ h1{font-size:24px;font-weight:800;margin-bottom:6px}
 <div class="sub">Create the first user account for this Phantom C2 instance.</div>
 <div class="error" id="err"></div>
 <div class="field"><label>Username</label><input id="username" autofocus required></div>
+<div class="field"><label>Email</label><input id="email" type="email" required></div>
 <div class="field"><label>Password</label><input id="password" type="password" required></div>
 <div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
 <button class="btn" onclick="doSetup()">Create Account</button>
@@ -560,11 +633,12 @@ h1{font-size:24px;font-weight:800;margin-bottom:6px}
 <script>
 async function doSetup(){
   const username = document.getElementById('username').value.trim();
+  const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
   const confirm = document.getElementById('confirm').value;
   const err = document.getElementById('err');
   err.style.display = 'none';
-  const resp = await fetch('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password, confirm})});
+  const resp = await fetch('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email, password, confirm})});
   const data = await resp.json();
   if (!resp.ok || data.error) { err.textContent = data.error || 'Setup failed'; err.style.display = 'block'; return; }
   window.location.href = '/';

@@ -12,6 +12,7 @@ type User struct {
 	PassHash  string
 	Salt      string
 	Role      string
+	Email     string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	LastLogin *time.Time
@@ -20,9 +21,9 @@ type User struct {
 // InsertUser adds a new operator account.
 func (db *Database) InsertUser(u *User) error {
 	_, err := db.conn.Exec(`
-		INSERT INTO users (id, username, pass_hash, salt, role, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.PassHash, u.Salt, u.Role, u.CreatedAt, u.UpdatedAt,
+		INSERT INTO users (id, username, pass_hash, salt, role, email, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.PassHash, u.Salt, u.Role, u.Email, u.CreatedAt, u.UpdatedAt,
 	)
 	return err
 }
@@ -32,9 +33,30 @@ func (db *Database) GetUserByUsername(username string) (*User, error) {
 	u := &User{}
 	var lastLogin sql.NullTime
 	err := db.conn.QueryRow(`
-		SELECT id, username, pass_hash, salt, role, created_at, updated_at, last_login
+		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
 		FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
+		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lastLogin.Valid {
+		t := lastLogin.Time
+		u.LastLogin = &t
+	}
+	return u, nil
+}
+
+// GetUserByEmail retrieves a user by email address, or nil if not found.
+func (db *Database) GetUserByEmail(email string) (*User, error) {
+	u := &User{}
+	var lastLogin sql.NullTime
+	err := db.conn.QueryRow(`
+		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
+		FROM users WHERE email = ?`, email).
+		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -51,7 +73,7 @@ func (db *Database) GetUserByUsername(username string) (*User, error) {
 // ListUsers returns all operator accounts ordered by creation time.
 func (db *Database) ListUsers() ([]*User, error) {
 	rows, err := db.conn.Query(`
-		SELECT id, username, pass_hash, salt, role, created_at, updated_at, last_login
+		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
 		FROM users ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -62,7 +84,7 @@ func (db *Database) ListUsers() ([]*User, error) {
 	for rows.Next() {
 		u := &User{}
 		var lastLogin sql.NullTime
-		if err := rows.Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.CreatedAt, &u.UpdatedAt, &lastLogin); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin); err != nil {
 			return nil, err
 		}
 		if lastLogin.Valid {
@@ -98,6 +120,13 @@ func (db *Database) DeleteUser(username string) error {
 func (db *Database) UpdateUserPassword(username, passHash, salt string) error {
 	_, err := db.conn.Exec(`UPDATE users SET pass_hash = ?, salt = ?, updated_at = ? WHERE username = ?`,
 		passHash, salt, time.Now(), username)
+	return err
+}
+
+// UpdateUserEmail sets a user's email address.
+func (db *Database) UpdateUserEmail(username, email string) error {
+	_, err := db.conn.Exec(`UPDATE users SET email = ?, updated_at = ? WHERE username = ?`,
+		email, time.Now(), username)
 	return err
 }
 

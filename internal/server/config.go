@@ -8,9 +8,20 @@ import (
 
 // Config holds the server configuration loaded from YAML.
 type Config struct {
-	Server   ServerConfig    `yaml:"server"`
-	Listeners []ListenerConf `yaml:"listeners"`
-	Logging  LoggingConfig   `yaml:"logging"`
+	Server    ServerConfig    `yaml:"server"`
+	Listeners []ListenerConf  `yaml:"listeners"`
+	Logging   LoggingConfig   `yaml:"logging"`
+	SMTP      SMTPConfig      `yaml:"smtp"`
+}
+
+// SMTPConfig holds SMTP settings used to deliver password-reset email.
+type SMTPConfig struct {
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	From     string `yaml:"from"`
+	TLS      string `yaml:"tls"` // "starttls" (default), "ssl", or "none"
 }
 
 // ServerConfig holds core server settings.
@@ -55,6 +66,10 @@ func LoadConfig(path string) (*Config, error) {
 			RSAPublicKey:  "configs/server.pub",
 			DefaultSleep:  10,
 			DefaultJitter: 20,
+		},
+		SMTP: SMTPConfig{
+			Port: 587,
+			TLS:  "starttls",
 		},
 	}
 

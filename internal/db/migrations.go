@@ -111,6 +111,7 @@ func (db *Database) migrate() error {
 			pass_hash  TEXT NOT NULL,
 			salt       TEXT NOT NULL,
 			role       TEXT NOT NULL DEFAULT 'operator',
+			email      TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			last_login DATETIME DEFAULT NULL
@@ -127,6 +128,7 @@ func (db *Database) migrate() error {
 		// v2 migrations — safe to re-run (ALTER TABLE is idempotent via IGNORE)
 		`ALTER TABLE agents ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE agents ADD COLUMN implant_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
 	}
 
 	for _, m := range migrations {

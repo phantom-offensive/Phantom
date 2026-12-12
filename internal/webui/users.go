@@ -12,6 +12,7 @@ import (
 type userInfo struct {
 	Username  string `json:"username"`
 	Role      string `json:"role"`
+	Email     string `json:"email"`
 	CreatedAt string `json:"created_at"`
 	LastLogin string `json:"last_login"`
 }
@@ -48,6 +49,7 @@ func (w *WebUI) handleListUsers(rw http.ResponseWriter, r *http.Request) {
 		ui := userInfo{
 			Username:  u.Username,
 			Role:      u.Role,
+			Email:     u.Email,
 			CreatedAt: u.CreatedAt.Format("2006-01-02 15:04"),
 		}
 		if u.LastLogin != nil {
@@ -61,6 +63,7 @@ func (w *WebUI) handleListUsers(rw http.ResponseWriter, r *http.Request) {
 func (w *WebUI) handleCreateUser(rw http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
+		Email    string `json:"email"`
 		Password string `json:"password"`
 		Role     string `json:"role"`
 	}
@@ -68,7 +71,7 @@ func (w *WebUI) handleCreateUser(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	if err := w.auth.CreateUser(req.Username, req.Password, req.Role); err != nil {
+	if err := w.auth.CreateUser(req.Username, req.Email, req.Password, req.Role); err != nil {
 		writeJSON(rw, map[string]string{"error": err.Error()})
 		return
 	}
@@ -136,4 +139,21 @@ func (w *WebUI) handleUserReset(rw http.ResponseWriter, r *http.Request) {
 	}
 	audit.Add(w.operator(r), "", "user reset-password", req.Username)
 	writeJSON(rw, map[string]string{"status": "reset"})
+}
+
+func (w *WebUI) handleUserEmail(rw http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Email    string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(rw, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if err := w.auth.SetUserEmail(req.Username, req.Email); err != nil {
+		writeJSON(rw, map[string]string{"error": err.Error()})
+		return
+	}
+	audit.Add(w.operator(r), "", "user set-email", req.Username)
+	writeJSON(rw, map[string]string{"status": "updated"})
 }

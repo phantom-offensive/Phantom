@@ -1650,7 +1650,7 @@ make debug      # console + test harness</pre>
         <div class="card-body">
           <div id="users-status" style="font-size:12px;margin-bottom:12px"></div>
           <table>
-            <thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Last Login</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Username</th><th>Role</th><th>Email</th><th>Created</th><th>Last Login</th><th>Actions</th></tr></thead>
             <tbody id="users-table"></tbody>
           </table>
         </div>
@@ -1659,8 +1659,9 @@ make debug      # console + test harness</pre>
       <div class="card" style="margin-top:14px">
         <div class="card-header"><h3><span>➕</span> Create Account</h3></div>
         <div class="card-body padded">
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px;align-items:end">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:10px;align-items:end">
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Username</label><input id="nu-username" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
+            <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Email</label><input id="nu-email" type="email" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Password</label><input id="nu-password" type="password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Role</label>
               <select id="nu-role" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px">
@@ -5349,10 +5350,12 @@ async function loadUsers() {
     return '<tr>' +
       '<td>' + escHtml(u.username) + (self ? ' <span style="color:var(--text-muted);font-size:10px">(you)</span>' : '') + '</td>' +
       '<td>' + roleBadge(u.role) + '</td>' +
+      '<td>' + escHtml(u.email || '—') + '</td>' +
       '<td>' + escHtml(u.created_at || '') + '</td>' +
       '<td>' + escHtml(u.last_login || '—') + '</td>' +
       '<td>' +
         '<button class="qbtn" style="font-size:11px;margin-right:6px" onclick="promptResetPassword(\'' + escAttr(u.username) + '\')">Reset PW</button>' +
+        '<button class="qbtn" style="font-size:11px;margin-right:6px" onclick="promptSetEmail(\'' + escAttr(u.username) + '\')">Email</button>' +
         (self ? '' : '<button class="qbtn" style="font-size:11px;color:#f43f5e" onclick="deleteUser(\'' + escAttr(u.username) + '\')">Delete</button>') +
       '</td>' +
     '</tr>';
@@ -5367,14 +5370,16 @@ function setUsersStatus(msg, isErr) {
 
 async function createUser() {
   const username = document.getElementById('nu-username').value.trim();
+  const email = document.getElementById('nu-email').value.trim();
   const password = document.getElementById('nu-password').value;
   const role = document.getElementById('nu-role').value;
-  if (!username || !password) { setUsersStatus('Username and password are required', true); return; }
-  const resp = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password, role})});
+  if (!username || !email || !password) { setUsersStatus('Username, email and password are required', true); return; }
+  const resp = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email, password, role})});
   const data = await resp.json();
   setUsersStatus(data.error || 'Account created', !!data.error);
   if (!data.error) {
     document.getElementById('nu-username').value = '';
+    document.getElementById('nu-email').value = '';
     document.getElementById('nu-password').value = '';
     loadUsers();
   }
@@ -5394,6 +5399,15 @@ async function promptResetPassword(username) {
   const resp = await fetch('/api/users/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password})});
   const data = await resp.json();
   setUsersStatus(data.error || 'Password reset for ' + username, !!data.error);
+}
+
+async function promptSetEmail(username) {
+  const email = prompt('Email address for ' + username + ':');
+  if (!email) return;
+  const resp = await fetch('/api/users/email', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email})});
+  const data = await resp.json();
+  setUsersStatus(data.error || 'Email updated for ' + username, !!data.error);
+  if (!data.error) loadUsers();
 }
 
 async function changeMyPassword() {

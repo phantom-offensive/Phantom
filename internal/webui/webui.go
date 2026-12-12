@@ -25,7 +25,7 @@ type WebUI struct {
 
 // New creates a new WebUI instance.
 func New(srv *server.Server, bindAddr string) *WebUI {
-	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth(srv.DB)}
+	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth(srv.DB, srv.Config.SMTP)}
 	// Wire DB to payload history so records survive server restarts
 	if srv.DB != nil {
 		payloadDB = srv.DB
@@ -56,6 +56,7 @@ func (w *WebUI) Start() error {
 	mux.HandleFunc("/api/users", w.auth.AdminMiddleware(w.handleUsers))
 	mux.HandleFunc("/api/users/delete", w.auth.AdminMiddleware(w.handleUserDelete))
 	mux.HandleFunc("/api/users/reset", w.auth.AdminMiddleware(w.handleUserReset))
+	mux.HandleFunc("/api/users/email", w.auth.AdminMiddleware(w.handleUserEmail))
 
 	// Dashboard (auth required)
 	mux.HandleFunc("/", w.auth.AuthMiddleware(w.handleDashboard))

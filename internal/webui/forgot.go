@@ -3,9 +3,7 @@ package webui
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
-	"strings"
 
 	"github.com/phantom-c2/phantom/internal/audit"
 )
@@ -23,31 +21,14 @@ func (wa *WebAuth) HandleForgotSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Username string `json:"username"`
+		Identifier string `json:"identifier"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	req.Username = strings.TrimSpace(req.Username)
 
-	if req.Username == "" {
-		writeJSON(w, map[string]string{"status": "ok"})
-		return
-	}
-
-	token, err := wa.CreatePasswordReset(req.Username)
-	if err != nil {
+	if err := wa.RequestPasswordReset(req.Identifier, requestBaseURL(r)); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
-	if token == "" {
-		// Unknown user — respond identically to success to avoid enumeration.
-		writeJSON(w, map[string]string{"status": "ok"})
-		return
-	}
-
-	// Deliver the one-time link out-of-band: the server console/log. This is
-	// the operator's trusted channel (there is no SMTP/email in this project).
-	log.Printf("[password-reset] user=%q reset link: %s", req.Username, resetURL(r, token))
-	audit.Add("system", "", "password reset request", req.Username)
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
@@ -87,12 +68,12 @@ func (wa *WebAuth) HandleResetSubmit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
-func resetURL(r *http.Request, token string) string {
+func requestBaseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host + "/reset?token=" + token
+	return scheme + "://" + r.Host
 }
 
 const forgotPageHTML = `<!DOCTYPE html><html><head>
@@ -118,24 +99,24 @@ h1{font-size:24px;font-weight:800;margin-bottom:6px}
 <div class="bg"></div>
 <div class="card">
 <h1>Forgot Password</h1>
-<div class="sub">Enter your username to request a reset link.</div>
+<div class="sub">Enter your email address or username to request a reset link.</div>
 <div class="msg" id="msg"></div>
 <div class="err" id="err"></div>
-<div class="field"><label>Username</label><input id="username" autofocus required></div>
+<div class="field"><label>Email or Username</label><input id="identifier" autofocus required></div>
 <button class="btn" onclick="doForgot()">Request Reset</button>
 <a class="back" href="/login">Back to sign in</a>
 </div>
 <script>
 async function doForgot(){
-  const username = document.getElementById('username').value.trim();
+  const identifier = document.getElementById('identifier').value.trim();
   const msg = document.getElementById('msg');
   const err = document.getElementById('err');
   msg.style.display = 'none'; err.style.display = 'none';
-  if (!username) { err.textContent = 'Username is required'; err.style.display = 'block'; return; }
-  const resp = await fetch('/api/forgot', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username})});
+  if (!identifier) { err.textContent = 'Email or username is required'; err.style.display = 'block'; return; }
+  const resp = await fetch('/api/forgot', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({identifier})});
   const data = await resp.json();
   if (data.error) { err.textContent = data.error; err.style.display = 'block'; return; }
-  msg.textContent = 'If an account exists for that username, a reset link has been generated. Check the server console/log for the link.';
+  msg.textContent = 'If an account exists, a password reset link has been sent to the email address on file.';
   msg.style.display = 'block';
 }
 </script>

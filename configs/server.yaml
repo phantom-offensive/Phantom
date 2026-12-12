@@ -37,3 +37,13 @@ listeners:
 logging:
   level: "info"    # debug, info, warn, error
   file: ""         # empty = stdout only
+
+# SMTP — used to deliver password-reset email.
+# Leave host empty to disable email (reset links fall back to the server console).
+smtp:
+  host: ""                    # e.g. smtp.example.com
+  port: 587
+  username: ""                # SMTP login (often the full email address)
+  password: "${SMTP_PASSWORD}"  # set via environment variable
+  from: ""                    # plain sender email, e.g. no-reply@example.com
+  tls: "starttls"             # starttls | ssl | none
