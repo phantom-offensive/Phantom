@@ -16,6 +16,12 @@
 #
 # C2_UPSTREAM defaults to the Docker host gateway (docker0) on :8080.
 
+{
+    # caddy-ratelimit is not in Caddy's default directive order.
+    # Must run before the handle blocks or it never executes.
+    order rate_limit before handle
+}
+
 (c2_proxy) {
     reverse_proxy {$C2_UPSTREAM:172.17.0.1:8080} {
         header_up X-Real-IP {remote_host}
@@ -37,6 +43,16 @@ www.{$C2_DOMAIN} {
 
     tls {
         protocols tls1.2 tls1.3
+    }
+
+    # Per-IP rate limit (a healthy beacon is ~6 req/min per agent).
+    # Behind a CDN, configure trusted_proxies and switch key to {client_ip}.
+    rate_limit {
+        zone per_ip {
+            key {remote_host}
+            events 300
+            window 1m
+        }
     }
 
     # Cap request bodies (beacon listener allows up to 10MB for file results).

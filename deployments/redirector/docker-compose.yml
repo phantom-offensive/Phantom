@@ -1,6 +1,8 @@
 services:
   redirector:
-    image: caddy:alpine
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: phantom-redirector
     restart: unless-stopped
     env_file:

@@ -21,6 +21,8 @@ type WebUI struct {
 	server   *server.Server
 	bindAddr string
 	auth     *WebAuth
+	tlsCert  string
+	tlsKey   string
 }
 
 // New creates a new WebUI instance.
@@ -31,6 +33,12 @@ func New(srv *server.Server, bindAddr string) *WebUI {
 		payloadDB = srv.DB
 	}
 	return w
+}
+
+// SetTLS enables HTTPS for the Web UI with the given cert/key files.
+func (w *WebUI) SetTLS(certFile, keyFile string) {
+	w.tlsCert = certFile
+	w.tlsKey = keyFile
 }
 
 // Start launches the web UI HTTP server.
@@ -143,6 +151,9 @@ func (w *WebUI) Start() error {
 		WriteTimeout: 30 * time.Second,
 	}
 
+	if w.tlsCert != "" && w.tlsKey != "" {
+		return httpServer.ListenAndServeTLS(w.tlsCert, w.tlsKey)
+	}
 	return httpServer.ListenAndServe()
 }
 

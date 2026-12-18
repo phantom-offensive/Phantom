@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 	"syscall"
+	"time"
 
 	"github.com/phantom-c2/phantom/internal/cli"
 	phcrypto "github.com/phantom-c2/phantom/internal/crypto"
@@ -41,11 +41,18 @@ const phantomVersion = "1.0.2"
 func main() {
 	configPath := flag.String("config", "configs/server.yaml", "Path to server configuration file")
 	mode := flag.String("mode", "", "Interface mode: cli, web, or both (default: asks on startup)")
-	webAddr := flag.String("web-addr", "0.0.0.0:3000", "Web UI bind address")
+	webAddr := flag.String("web-addr", "127.0.0.1:3000", "Web UI bind address")
+	webTLSCert := flag.String("web-tls-cert", "", "TLS certificate file for the Web UI (enables HTTPS)")
+	webTLSKey := flag.String("web-tls-key", "", "TLS private key file for the Web UI")
 	headless := flag.Bool("headless", false, "Skip operator login (for non-interactive/background starts)")
 	runDoctor := flag.Bool("doctor", false, "Run diagnostics and troubleshooting checks")
 	showVersion := flag.Bool("version", false, "Show version and exit")
 	flag.Parse()
+
+	webScheme := "http"
+	if *webTLSCert != "" && *webTLSKey != "" {
+		webScheme = "https"
+	}
 
 	// Version flag
 	if *showVersion {
@@ -255,12 +262,15 @@ func main() {
 		shell.Run()
 
 	case "web", "2":
-		cli.Info("Starting Web UI only at http://%s", *webAddr)
+		cli.Info("Starting Web UI only at %s://%s", webScheme, *webAddr)
 		cli.Info("Open this URL in your browser to manage Phantom")
 		cli.Info("Press Ctrl+C to stop")
 		fmt.Println()
 
 		ui := webui.New(srv, *webAddr)
+		if webScheme == "https" {
+			ui.SetTLS(*webTLSCert, *webTLSKey)
+		}
 		go func() {
 			if err := ui.Start(); err != nil {
 				cli.Error("Web UI error: %v", err)
@@ -281,6 +291,9 @@ func main() {
 
 		// Start Web UI in background
 		ui := webui.New(srv, *webAddr)
+		if webScheme == "https" {
+			ui.SetTLS(*webTLSCert, *webTLSKey)
+		}
 		webReady := make(chan bool, 1)
 		go func() {
 			// Signal that we're about to start
@@ -294,7 +307,7 @@ func main() {
 		<-webReady
 		time.Sleep(500 * time.Millisecond) // Give HTTP server time to bind
 
-		cli.Success("Web UI running at http://%s", *webAddr)
+		cli.Success("Web UI running at %s://%s", webScheme, *webAddr)
 		cli.Info("Open the URL above in your browser for the dashboard")
 		cli.Info("Type 'help' for available CLI commands")
 		fmt.Println()
