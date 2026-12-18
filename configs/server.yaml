@@ -30,7 +30,9 @@ listeners:
 
   - name: "fallback-http"
     type: "http"
-    bind: "0.0.0.0:8080"
+    # Bound to the Docker bridge gateway only: reachable by the redirector
+    # container / local host, never directly from the network.
+    bind: "172.17.0.1:8080"
     profile: "default"
 
 # Logging
