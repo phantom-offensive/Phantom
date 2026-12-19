@@ -1029,6 +1029,7 @@ tr.clickable { cursor: pointer; }
                 <button onclick="plCategory('phishing')" id="plcat-phishing" class="pl-cat-btn">📧 Phishing</button>
                 <button onclick="plCategory('mobile')" id="plcat-mobile" class="pl-cat-btn">📱 Mobile</button>
                 <button onclick="plCategory('shellcode')" id="plcat-shellcode" class="pl-cat-btn">💉 Shellcode</button>
+                <button onclick="plCategory('cimplant')" id="plcat-cimplant" class="pl-cat-btn">🛠️ C Implant</button>
               </div>
 
               <!-- Payload type cards -->
@@ -3159,13 +3160,17 @@ const PL_TYPES = {
   shellcode: [
     { value:'shellcode', icon:'💉', name:'Donut PIC',    desc:'x64 shellcode · in-memory', badge:'SHELLCODE', bc:'rgba(239,68,68,0.12)', btc:'#fca5a5' },
   ],
+  cimplant: [
+    { value:'c-exe', icon:'🪟', name:'C Implant EXE', desc:'PhantomImplant C · profile-aware', badge:'C EXE', bc:'rgba(99,102,241,0.15)', btc:'var(--violet-light)' },
+    { value:'c-dll', icon:'📦', name:'C Implant DLL', desc:'DllMain · side-loadable',         badge:'C DLL', bc:'rgba(99,102,241,0.15)', btc:'var(--violet-light)' },
+  ],
 };
 
 let _plCurrentType = '';
 
 function plCategory(cat) {
   // Update tab buttons
-  ['agent','shell','stager','phishing','mobile','shellcode'].forEach(c => {
+  ['agent','shell','stager','phishing','mobile','shellcode','cimplant'].forEach(c => {
     const btn = document.getElementById('plcat-'+c);
     if (btn) { btn.className = c === cat ? 'pl-cat-btn pl-cat-active' : 'pl-cat-btn'; }
   });
