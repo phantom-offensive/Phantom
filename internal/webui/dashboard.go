@@ -1123,6 +1123,15 @@ tr.clickable { cursor: pointer; }
                   regsvr32 phantom.dll
                 </div>
               </div>
+
+              <!-- C implant hint -->
+              <div id="pl-cimplant-hint" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--violet-dim);border:1px solid rgba(99,102,241,0.3);border-radius:8px;font-size:12px">
+                <div style="color:var(--violet-light);font-weight:700;margin-bottom:6px">🛠️ C Implant Options</div>
+                <div style="font-size:11px;line-height:1.8;color:var(--text-secondary)">
+                  Callback URL accepts a comma-separated failover list (tries each in order):<br>
+                  <span style="font-family:monospace">https://primary.example,https://backup.example</span>
+                </div>
+              </div>
             </div>
 
             <!-- Right: Output panel -->
@@ -3242,6 +3251,9 @@ function onPayloadTypeChange() {
   // DLL usage hint
   var hint = document.getElementById('pl-dll-hint');
   if (hint) hint.style.display = type === 'dll' ? 'block' : 'none';
+  // C implant failover hint
+  var cHint = document.getElementById('pl-cimplant-hint');
+  if (cHint) cHint.style.display = (type === 'c-exe' || type === 'c-dll') ? 'block' : 'none';
 
   // Sync obfuscation radio to match the selected type
   const isGarble = type === 'exe-garble' || type === 'elf-garble';

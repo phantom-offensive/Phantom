@@ -11,7 +11,9 @@ services:
       - "80:80"     # HTTP → HTTPS redirect
       - "443:443"   # HTTPS — www.YOUR_DOMAIN.com
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # CADDYFILE selects the edge config: ./Caddyfile (direct) or
+      # ./Caddyfile.cdn (behind Cloudflare/CDN proxy)
+      - ${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
       - ./site:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
