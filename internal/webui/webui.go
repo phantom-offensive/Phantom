@@ -60,7 +60,7 @@ func (w *WebUI) Start() error {
 	// Setup + account endpoints
 	mux.HandleFunc("/api/setup", w.auth.HandleSetup)
 	mux.HandleFunc("/api/auth/me", w.auth.HandleMe)
-	mux.HandleFunc("/api/auth/password", w.auth.HandleChangePassword)
+	mux.HandleFunc("/api/auth/password", w.auth.AuthMiddleware(w.auth.HandleChangePassword))
 
 	// User management (admin only)
 	mux.HandleFunc("/api/users", w.auth.AdminMiddleware(w.handleUsers))

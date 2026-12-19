@@ -25,6 +25,7 @@ type WebAuth struct {
 	db                *db.Database
 	smtp              server.SMTPConfig
 	allowRegistration bool
+	loginGuard        *loginGuard
 	mu                sync.RWMutex
 	sessions          map[string]*WebSession // token -> session
 }
@@ -54,6 +55,7 @@ func NewWebAuth(db *db.Database, smtp server.SMTPConfig, allowRegistration bool)
 		db:                db,
 		smtp:              smtp,
 		allowRegistration: allowRegistration,
+		loginGuard:        newLoginGuard(),
 		sessions:          make(map[string]*WebSession),
 	}
 }
@@ -122,9 +124,24 @@ func (wa *WebAuth) CountAdmins() int {
 	return n
 }
 
-// DeleteUser removes an operator account.
+// DeleteUser removes an operator account and invalidates its sessions.
 func (wa *WebAuth) DeleteUser(username string) error {
-	return wa.db.DeleteUser(username)
+	if err := wa.db.DeleteUser(username); err != nil {
+		return err
+	}
+	wa.InvalidateUserSessions(username)
+	return nil
+}
+
+// InvalidateUserSessions removes every active session for a username.
+func (wa *WebAuth) InvalidateUserSessions(username string) {
+	wa.mu.Lock()
+	for token, s := range wa.sessions {
+		if s.Username == username {
+			delete(wa.sessions, token)
+		}
+	}
+	wa.mu.Unlock()
 }
 
 // ResetPassword sets a new password for a user (admin-driven reset).
@@ -143,7 +160,8 @@ func (wa *WebAuth) ResetPassword(username, newPassword string) error {
 	if err := wa.db.UpdateUserPassword(username, hashPass(newPassword, salt), salt); err != nil {
 		return err
 	}
-	// Invalidate any outstanding reset tokens for this user.
+	// Invalidate active sessions and any outstanding reset tokens for this user.
+	wa.InvalidateUserSessions(username)
 	return wa.db.DeletePasswordResetsForUser(username)
 }
 
@@ -317,14 +335,22 @@ func (wa *WebAuth) authenticateRequest(r *http.Request) (string, string, bool) {
 // every authenticated account has access to all features.
 func (wa *WebAuth) RequireRole(_ string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := wa.authenticateRequest(r); !ok {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				fmt.Fprint(w, `{"error":"session expired — please log in again"}`)
+		session := wa.ValidateRequest(r)
+		if session == nil {
+			if ValidateAPIKeyInfo(r) == nil {
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnauthorized)
+					fmt.Fprint(w, `{"error":"session expired — please log in again"}`)
+					return
+				}
+				http.Redirect(w, r, "/login", 302)
 				return
 			}
-			http.Redirect(w, r, "/login", 302)
+		} else if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !sameOrigin(r) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":"cross-origin request rejected"}`)
 			return
 		}
 		next(w, r)
@@ -371,17 +397,41 @@ func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		req.Password = r.FormValue("password")
 	}
 
-	token, _, err := wa.Authenticate(req.Username, req.Password)
-	if err != nil {
+	req.Username = strings.TrimSpace(req.Username)
+	ip := clientIP(r)
+
+	if allowed, wait := wa.loginGuard.Allow(req.Username, ip); !allowed {
+		secs := int(wait.Seconds()) + 1
+		msg := fmt.Sprintf("Too many failed attempts. Try again in %d seconds.", secs)
 		if contentType == "application/json" {
 			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			json.NewEncoder(w).Encode(map[string]string{"error": msg})
+		} else {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, loginErrorHTML(msg))
+		}
+		return
+	}
+
+	token, _, err := wa.Authenticate(req.Username, req.Password)
+	if err != nil {
+		wa.loginGuard.Fail(req.Username, ip)
+		audit.Add(req.Username, "", "login failed", "ip="+ip)
+		if contentType == "application/json" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
 			json.NewEncoder(w).Encode(map[string]string{"error": "invalid credentials"})
 		} else {
 			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusUnauthorized)
 			fmt.Fprint(w, loginPageHTMLError)
 		}
 		return
 	}
+	wa.loginGuard.Success(req.Username)
+	audit.Add(req.Username, "", "login", "ip="+ip)
 
 	http.SetCookie(w, &http.Cookie{
 		Name: "phantom_session", Value: token, Path: "/",
@@ -448,6 +498,7 @@ func (wa *WebAuth) HandleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
+	audit.Add(req.Username, "", "account setup", "first user")
 	token, _, err := wa.Authenticate(req.Username, req.Password)
 	if err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
@@ -486,6 +537,16 @@ func (wa *WebAuth) HandleChangePassword(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
+	// ChangePassword invalidated all sessions for this user; issue a fresh
+	// session so the current operator stays signed in.
+	if token, _, err := wa.Authenticate(session.Username, req.NewPassword); err == nil {
+		http.SetCookie(w, &http.Cookie{
+			Name: "phantom_session", Value: token, Path: "/",
+			MaxAge: 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			Secure: r.TLS != nil,
+		})
+	}
+	audit.Add(session.Username, "", "password change", "self-service")
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
@@ -530,6 +591,7 @@ func (wa *WebAuth) HandleSignup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
+	audit.Add(req.Username, "", "account signup", role)
 
 	if token, _, err := wa.Authenticate(req.Username, req.Password); err == nil {
 		http.SetCookie(w, &http.Cookie{
@@ -702,7 +764,6 @@ async function doSetup(){
 }
 </script>
 </body></html>`
-
 
 const signupPageHTML = `<!DOCTYPE html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -129,11 +129,12 @@ func (w *WebUI) handleUserReset(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]string{"error": "invalid JSON"})
 		return
 	}
+	actor := w.operator(r)
 	if err := w.auth.ResetPassword(req.Username, req.Password); err != nil {
 		writeJSON(rw, map[string]string{"error": err.Error()})
 		return
 	}
-	audit.Add(w.operator(r), "", "user reset-password", req.Username)
+	audit.Add(actor, "", "user reset-password", req.Username)
 	writeJSON(rw, map[string]string{"status": "reset"})
 }
 
