@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -77,11 +78,33 @@ func WrapForHTTP(env *Envelope, timestamp int64) ([]byte, error) {
 // This bounds replay of captured envelopes.
 const MaxClockSkew = 4 * time.Hour
 
-// UnwrapFromHTTP extracts an Envelope from a JSON HTTP wrapper.
+// UnwrapFromHTTP extracts an Envelope from a JSON HTTP wrapper. It tolerates
+// profile response transforms (prepend/append text around the JSON object).
 func UnwrapFromHTTP(body []byte) (*Envelope, error) {
 	var wrapper HTTPWrapper
-	if err := json.Unmarshal(body, &wrapper); err != nil {
-		return nil, err
+	if err := json.Unmarshal(body, &wrapper); err != nil || wrapper.Data == "" {
+		var origErr error = err
+		found := false
+		for idx := bytes.IndexByte(body, '{'); idx >= 0; {
+			dec := json.NewDecoder(bytes.NewReader(body[idx:]))
+			var w HTTPWrapper
+			if dec.Decode(&w) == nil && w.Data != "" {
+				wrapper = w
+				found = true
+				break
+			}
+			next := bytes.IndexByte(body[idx+1:], '{')
+			if next < 0 {
+				break
+			}
+			idx = idx + 1 + next
+		}
+		if !found {
+			if origErr == nil {
+				origErr = errors.New("no envelope data in response")
+			}
+			return nil, origErr
+		}
 	}
 
 	// Reject stale/future timestamps to limit replay of captured envelopes.

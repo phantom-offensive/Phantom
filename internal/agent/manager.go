@@ -1,6 +1,9 @@
 package agent
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,7 +18,8 @@ import (
 // Manager tracks active agents and their session keys.
 type Manager struct {
 	mu          sync.RWMutex
-	sessionKeys map[string][]byte // agentID -> AES session key (memory only)
+	sessionKeys map[string][]byte // agentID -> AES session key
+	wrapKey     []byte            // AES-256-GCM key for encrypting persisted session keys
 	database    *db.Database
 	defSleep    int
 	defJitter   int
@@ -29,6 +33,91 @@ func NewManager(database *db.Database, defaultSleep, defaultJitter int) *Manager
 		defSleep:    defaultSleep,
 		defJitter:   defaultJitter,
 	}
+}
+
+// EnableSessionPersistence enables encrypted session-key persistence using a
+// 32-byte wrap key and restores any sessions stored in the database. Stale
+// sessions (deleted agents or undecryptable rows) are pruned.
+func (m *Manager) EnableSessionPersistence(wrapKey []byte) error {
+	if len(wrapKey) != 32 {
+		return fmt.Errorf("session wrap key must be 32 bytes")
+	}
+	m.mu.Lock()
+	m.wrapKey = append([]byte(nil), wrapKey...)
+	m.mu.Unlock()
+
+	stored, err := m.database.LoadAgentSessions()
+	if err != nil {
+		return err
+	}
+	for agentID, wrapped := range stored {
+		if a, _ := m.database.GetAgent(agentID); a == nil {
+			_ = m.database.DeleteAgentSession(agentID)
+			continue
+		}
+		key, err := m.unwrapSessionKey(wrapped)
+		if err != nil {
+			_ = m.database.DeleteAgentSession(agentID)
+			continue
+		}
+		m.mu.Lock()
+		m.sessionKeys[agentID] = key
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+func (m *Manager) wrapSessionKey(sessionKey []byte) ([]byte, error) {
+	m.mu.RLock()
+	wrapKey := m.wrapKey
+	m.mu.RUnlock()
+	if len(wrapKey) != 32 {
+		return nil, nil
+	}
+	block, err := aes.NewCipher(wrapKey)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, sessionKey, nil), nil
+}
+
+func (m *Manager) unwrapSessionKey(data []byte) ([]byte, error) {
+	m.mu.RLock()
+	wrapKey := m.wrapKey
+	m.mu.RUnlock()
+	if len(wrapKey) != 32 {
+		return nil, fmt.Errorf("session persistence disabled")
+	}
+	block, err := aes.NewCipher(wrapKey)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < gcm.NonceSize() {
+		return nil, fmt.Errorf("persisted session key too short")
+	}
+	nonce, ciphertext := data[:gcm.NonceSize()], data[gcm.NonceSize():]
+	return gcm.Open(nil, nonce, ciphertext, nil)
+}
+
+// persistSession writes the wrapped session key to the database (best effort).
+func (m *Manager) persistSession(agentID string, sessionKey []byte) {
+	wrapped, err := m.wrapSessionKey(sessionKey)
+	if err != nil || wrapped == nil {
+		return
+	}
+	_ = m.database.SaveAgentSession(agentID, wrapped)
 }
 
 // Register creates a new agent from a registration request.
@@ -56,6 +145,7 @@ func (m *Manager) Register(req *protocol.RegisterRequest, sessionKey []byte, ext
 			m.mu.Lock()
 			m.sessionKeys[existing.ID] = sessionKey
 			m.mu.Unlock()
+			m.persistSession(existing.ID, sessionKey)
 			return existing, nil
 		}
 	}
@@ -102,6 +192,7 @@ func (m *Manager) Register(req *protocol.RegisterRequest, sessionKey []byte, ext
 	m.mu.Lock()
 	m.sessionKeys[agentID] = sessionKey
 	m.mu.Unlock()
+	m.persistSession(agentID, sessionKey)
 	return agent, nil
 }
 
@@ -156,6 +247,7 @@ func (m *Manager) Remove(agentID string) error {
 	m.mu.Lock()
 	delete(m.sessionKeys, agentID)
 	m.mu.Unlock()
+	_ = m.database.DeleteAgentSession(agentID)
 	return m.database.DeleteAgent(agentID)
 }
 

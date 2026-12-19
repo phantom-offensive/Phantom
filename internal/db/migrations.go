@@ -127,6 +127,13 @@ func (db *Database) migrate() error {
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 
+		`CREATE TABLE IF NOT EXISTS agent_sessions (
+			agent_id    TEXT PRIMARY KEY,
+			wrapped_key BLOB NOT NULL,
+			updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (agent_id) REFERENCES agents(id)
+		)`,
+
 		// v2 migrations — safe to re-run (ALTER TABLE is idempotent via IGNORE)
 		`ALTER TABLE agents ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE agents ADD COLUMN implant_id TEXT NOT NULL DEFAULT ''`,

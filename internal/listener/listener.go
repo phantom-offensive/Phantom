@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/subtle"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -84,9 +85,18 @@ func NewHTTPListener(cfg ListenerConfig) *HTTPListener {
 func (l *HTTPListener) Start() error {
 	mux := http.NewServeMux()
 
-	// Register C2 routes
-	mux.HandleFunc(l.Profile.RegisterURI, l.handleRegister)
-	mux.HandleFunc(l.Profile.CheckInURI, l.handleCheckIn)
+	// Register every beacon URI from the profile (registration, check-in and
+	// rotation lists) on the unified beacon dispatcher.
+	beaconURIs := l.Profile.BeaconURIs()
+	if len(beaconURIs) == 0 {
+		beaconURIs = []string{"/api/v1/auth", "/api/v1/status"}
+	}
+	for _, uri := range beaconURIs {
+		if uri == "" {
+			continue
+		}
+		mux.HandleFunc(uri, l.handleBeacon)
+	}
 
 	// Decoy routes
 	for _, uri := range l.Profile.DecoyURIs {
@@ -164,36 +174,102 @@ func (l *HTTPListener) GetType() string { return l.Type }
 // GetBindAddr returns the listener bind address.
 func (l *HTTPListener) GetBindAddr() string { return l.BindAddr }
 
-// handleRegister processes agent registration requests.
-func (l *HTTPListener) handleRegister(w http.ResponseWriter, r *http.Request) {
+// handleBeacon handles every profile beacon URI (registration + check-in,
+// including rotation lists) and dispatches on the envelope message type.
+func (l *HTTPListener) handleBeacon(w http.ResponseWriter, r *http.Request) {
 	if l.Profile != nil && !l.Profile.IsAllowedHost(r.Host) {
 		l.serveDecoy(w, r)
 		return
 	}
-	if r.Method != http.MethodPost {
+	method := http.MethodPost
+	if l.Profile != nil {
+		if m := strings.ToUpper(strings.TrimSpace(l.Profile.Client.Method)); m != "" {
+			method = m
+		}
+	}
+	if r.Method != method {
 		l.serveDecoy(w, r)
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20)) // 1MB limit
+	body, err := io.ReadAll(io.LimitReader(r.Body, 10<<20)) // 10MB limit
 	if err != nil {
 		l.serveDecoy(w, r)
 		return
 	}
 
-	// Unwrap HTTP JSON wrapper
-	env, err := protocol.UnwrapFromHTTP(body)
+	env, err := l.decodeClientEnvelope(r, body)
 	if err != nil {
-		_ = err // decoy served
 		l.serveDecoy(w, r)
 		return
 	}
 
-	if env.Type != protocol.MsgRegisterRequest {
-			l.serveDecoy(w, r)
-		return
+	switch env.Type {
+	case protocol.MsgRegisterRequest:
+		l.processRegister(w, r, env)
+	case protocol.MsgCheckIn:
+		l.processCheckIn(w, r, env)
+	default:
+		l.serveDecoy(w, r)
 	}
+}
 
+// decodeClientEnvelope extracts the C2 envelope from the request according to
+// the profile's client data transform (body, cookie, header or query param).
+func (l *HTTPListener) decodeClientEnvelope(r *http.Request, body []byte) (*protocol.Envelope, error) {
+	if len(body) > 0 {
+		if env, err := protocol.UnwrapFromHTTP(body); err == nil {
+			return env, nil
+		}
+	}
+	if l.Profile == nil {
+		return nil, fmt.Errorf("empty request")
+	}
+	transform := strings.ToLower(strings.TrimSpace(l.Profile.Client.DataTransform))
+	param := strings.TrimSpace(l.Profile.Client.ParamName)
+	if param == "" {
+		param = "sess"
+	}
+	var raw string
+	switch transform {
+	case "cookie":
+		if c, err := r.Cookie(param); err == nil {
+			raw = c.Value
+		}
+	case "header":
+		raw = r.Header.Get(param)
+	case "uri", "query":
+		raw = r.URL.Query().Get(param)
+	}
+	if raw == "" {
+		return nil, fmt.Errorf("no envelope in body or %s transform", transform)
+	}
+	// Transform value is base64url(JSON wrapper). Decode, then unwrap.
+	var decoded []byte
+	for _, enc := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.StdEncoding, base64.RawStdEncoding} {
+		if b, err := enc.DecodeString(raw); err == nil {
+			decoded = b
+			break
+		}
+	}
+	if decoded != nil {
+		if env, err := protocol.UnwrapFromHTTP(decoded); err == nil {
+			return env, nil
+		}
+	}
+	// Fallback: raw base64 envelope directly in the param.
+	for _, enc := range []*base64.Encoding{base64.RawURLEncoding, base64.StdEncoding} {
+		if b, err := enc.DecodeString(raw); err == nil {
+			if env, err := protocol.EnvelopeFromBytes(b); err == nil {
+				return env, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("invalid transformed envelope")
+}
+
+// processRegister handles a decoded registration envelope.
+func (l *HTTPListener) processRegister(w http.ResponseWriter, r *http.Request, env *protocol.Envelope) {
 	// RSA decrypt to get session key + registration payload
 	sessionKey, regPayload, err := crypto.UnpackKeyExchange(l.privKey, env.Payload)
 	if err != nil {
@@ -250,30 +326,8 @@ func (l *HTTPListener) handleRegister(w http.ResponseWriter, r *http.Request) {
 	l.writeResponse(w, httpResp)
 }
 
-// handleCheckIn processes agent check-in requests.
-func (l *HTTPListener) handleCheckIn(w http.ResponseWriter, r *http.Request) {
-	if l.Profile != nil && !l.Profile.IsAllowedHost(r.Host) {
-		l.serveDecoy(w, r)
-		return
-	}
-	if r.Method != http.MethodPost {
-		l.serveDecoy(w, r)
-		return
-	}
-
-	body, err := io.ReadAll(io.LimitReader(r.Body, 10<<20)) // 10MB limit for file transfers
-	if err != nil {
-		l.serveDecoy(w, r)
-		return
-	}
-
-	// Unwrap HTTP JSON wrapper
-	env, err := protocol.UnwrapFromHTTP(body)
-	if err != nil {
-		l.serveDecoy(w, r)
-		return
-	}
-
+// processCheckIn handles a decoded check-in envelope.
+func (l *HTTPListener) processCheckIn(w http.ResponseWriter, r *http.Request, env *protocol.Envelope) {
 	// Find session key by KeyID
 	agentID, sessionKey, found := l.agentMgr.FindAgentByKeyID(env.KeyID)
 	if !found {
@@ -610,24 +664,79 @@ func (l *HTTPListener) handleDecoy(w http.ResponseWriter, r *http.Request) {
 
 // serveDecoy writes the decoy response with profile headers.
 func (l *HTTPListener) serveDecoy(w http.ResponseWriter, r *http.Request) {
-	headers := l.Profile.ResolveHeaders()
+	p := l.Profile
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if p.Decoy.RedirectURL != "" {
+		http.Redirect(w, r, p.Decoy.RedirectURL, http.StatusFound)
+		return
+	}
+
+	headers := p.ResolveHeaders()
 	for k, v := range headers {
 		w.Header().Set(k, v)
 	}
-	w.Header().Set("Content-Type", l.Profile.ContentType)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(l.Profile.DecoyResponse))
+	for k, v := range p.Decoy.Headers {
+		w.Header().Set(k, v)
+	}
+
+	status := p.Decoy.StatusCode
+	if status == 0 {
+		status = http.StatusOK
+	}
+	ct := p.Decoy.ContentType
+	if ct == "" {
+		ct = p.ContentType
+	}
+	if ct == "" {
+		ct = "application/json"
+	}
+
+	if p.Decoy.ServeFile != "" {
+		if data, err := os.ReadFile(p.Decoy.ServeFile); err == nil {
+			w.Header().Set("Content-Type", ct)
+			w.WriteHeader(status)
+			w.Write(data)
+			return
+		}
+	}
+
+	body := p.Decoy.Body
+	if body == "" {
+		body = p.DecoyResponse
+	}
+	w.Header().Set("Content-Type", ct)
+	w.WriteHeader(status)
+	w.Write([]byte(body))
 }
 
-// writeResponse writes a C2 response with profile headers.
+// writeResponse writes a C2 response with profile headers and optional
+// server-side prepend/append transforms and status code.
 func (l *HTTPListener) writeResponse(w http.ResponseWriter, data []byte) {
-	headers := l.Profile.ResolveHeaders()
+	p := l.Profile
+	headers := p.ResolveHeaders()
 	for k, v := range headers {
 		w.Header().Set(k, v)
 	}
-	w.Header().Set("Content-Type", l.Profile.ContentType)
-	w.WriteHeader(http.StatusOK)
+	ct := p.ContentType
+	if ct == "" {
+		ct = "application/json"
+	}
+	w.Header().Set("Content-Type", ct)
+	status := p.Server.StatusCode
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
+	if p.Server.Prepend != "" {
+		w.Write([]byte(p.Server.Prepend))
+	}
 	w.Write(data)
+	if p.Server.Append != "" {
+		w.Write([]byte(p.Server.Append))
+	}
 }
 
 // emitEvent sends an event to the callback if registered.

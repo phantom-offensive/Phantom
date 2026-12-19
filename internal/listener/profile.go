@@ -25,22 +25,30 @@ type Profile struct {
 	AllowedHosts  []string          `yaml:"allowed_hosts"`  // Whitelist of Host headers; empty = allow all
 	Client        ProfileClient     `yaml:"client"`         // Nested client block (redirector-style profiles)
 	Server        ProfileServer     `yaml:"server"`         // Nested server block (response shaping)
+	Decoy         DecoyConfig       `yaml:"decoy"`          // Nested decoy block (status/body/redirect)
 }
 
 // ProfileClient is the nested "client:" section used by malleable profiles.
 type ProfileClient struct {
-	UserAgent    string            `yaml:"user_agent"`
-	Headers      map[string]string `yaml:"headers"`
-	RegisterURI  string            `yaml:"register_uri"`
-	CheckInURI   string            `yaml:"checkin_uri"`
-	RegisterURIs []string          `yaml:"register_uris"`
-	CheckInURIs  []string          `yaml:"checkin_uris"`
+	UserAgent     string            `yaml:"user_agent"`
+	Headers       map[string]string `yaml:"headers"`
+	RegisterURI   string            `yaml:"register_uri"`
+	CheckInURI    string            `yaml:"checkin_uri"`
+	RegisterURIs  []string          `yaml:"register_uris"`
+	CheckInURIs   []string          `yaml:"checkin_uris"`
+	Method        string            `yaml:"method"`
+	DataTransform string            `yaml:"data_transform"`
+	ParamName     string            `yaml:"param_name"`
 }
 
 // ProfileServer is the nested "server:" section used by malleable profiles.
 type ProfileServer struct {
-	Headers     map[string]string `yaml:"headers"`
-	ContentType string            `yaml:"content_type"`
+	Headers       map[string]string `yaml:"headers"`
+	ContentType   string            `yaml:"content_type"`
+	StatusCode    int               `yaml:"status_code"`
+	DataTransform string            `yaml:"data_transform"`
+	Prepend       string            `yaml:"prepend"`
+	Append        string            `yaml:"append"`
 }
 
 // Normalize merges nested client/server blocks into the flat fields and
@@ -76,6 +84,15 @@ func (p *Profile) Normalize() {
 	}
 	if p.ContentType == "" {
 		p.ContentType = p.Server.ContentType
+	}
+	if p.DecoyResponse == "" && p.Decoy.Body != "" {
+		p.DecoyResponse = p.Decoy.Body
+	}
+	if p.Client.Method == "" {
+		p.Client.Method = "POST"
+	}
+	if p.Client.DataTransform == "" {
+		p.Client.DataTransform = "body"
 	}
 }
 

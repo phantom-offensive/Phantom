@@ -2,6 +2,8 @@ package server
 
 import (
 	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -64,6 +66,13 @@ func New(cfg *Config) (*Server, error) {
 	}
 
 	s.Webhook = LoadWebhook()
+
+	// Encrypt persisted agent session keys with a key derived from the server
+	// RSA private key, and restore sessions so agents survive server restarts.
+	wrapDigest := sha256.Sum256(x509.MarshalPKCS1PrivateKey(privKey))
+	if err := s.AgentMgr.EnableSessionPersistence(wrapDigest[:]); err != nil {
+		return nil, fmt.Errorf("restore agent sessions: %w", err)
+	}
 
 	return s, nil
 }
