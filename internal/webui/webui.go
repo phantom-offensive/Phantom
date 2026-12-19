@@ -540,7 +540,7 @@ func (w *WebUI) handleDashboard(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	rw.Header().Set("Pragma", "no-cache")
-	rw.Write([]byte(dashboardHTML))
+	rw.Write([]byte(strings.Replace(dashboardHTML, "<!--FX_ART-->", fxArtSVG, 1)))
 }
 
 func writeJSON(rw http.ResponseWriter, data interface{}) {

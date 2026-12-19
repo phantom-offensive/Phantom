@@ -725,7 +725,7 @@ h2{font-size:19px;margin-bottom:4px}
 @media(max-width:720px){.two-body{flex-direction:column}.brandpane{border-right:none;border-bottom:1px solid var(--border);padding:30px 24px}.inner{padding:28px 24px}}
 `
 
-const authFXHTML = `<canvas id="fx-matrix" aria-hidden="true"></canvas><div id="fx-grid" aria-hidden="true"></div><div id="fx-scan" aria-hidden="true"></div><div id="fx-vignette" aria-hidden="true"></div>`
+const authFXHTML = `<canvas id="fx-matrix" aria-hidden="true"></canvas><div id="fx-grid" aria-hidden="true"></div><div id="fx-art" aria-hidden="true">` + fxArtSVG + `</div><div id="fx-scan" aria-hidden="true"></div><div id="fx-vignette" aria-hidden="true"></div>`
 
 const authFXScript = `<script>
 (function(){

@@ -645,6 +645,7 @@ tr.clickable { cursor: pointer; }
 <!-- Background FX layers -->
 <canvas id="fx-matrix" aria-hidden="true"></canvas>
 <div id="fx-grid" aria-hidden="true"></div>
+<div id="fx-art" aria-hidden="true"><!--FX_ART--></div>
 <div id="fx-scan" aria-hidden="true"></div>
 <div id="fx-vignette" aria-hidden="true"></div>
 
