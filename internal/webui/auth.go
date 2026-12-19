@@ -22,10 +22,11 @@ import (
 // WebAuth handles authentication for the Web UI. Users are persisted in SQLite;
 // only active sessions are kept in memory.
 type WebAuth struct {
-	db       *db.Database
-	smtp     server.SMTPConfig
-	mu       sync.RWMutex
-	sessions map[string]*WebSession // token -> session
+	db                *db.Database
+	smtp              server.SMTPConfig
+	allowRegistration bool
+	mu                sync.RWMutex
+	sessions          map[string]*WebSession // token -> session
 }
 
 type WebSession struct {
@@ -48,11 +49,12 @@ func validEmail(email string) bool {
 	return at > 0 && at < len(email)-1 && strings.Contains(email[at+1:], ".")
 }
 
-func NewWebAuth(db *db.Database, smtp server.SMTPConfig) *WebAuth {
+func NewWebAuth(db *db.Database, smtp server.SMTPConfig, allowRegistration bool) *WebAuth {
 	return &WebAuth{
-		db:       db,
-		smtp:     smtp,
-		sessions: make(map[string]*WebSession),
+		db:                db,
+		smtp:              smtp,
+		allowRegistration: allowRegistration,
+		sessions:          make(map[string]*WebSession),
 	}
 }
 
@@ -513,6 +515,61 @@ func (wa *WebAuth) HandleChangePassword(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
+// HandleSignupPage serves the self-registration page.
+func (wa *WebAuth) HandleSignupPage(w http.ResponseWriter, r *http.Request) {
+	if !wa.allowRegistration {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html")
+	fmt.Fprint(w, signupPageHTML)
+}
+
+// HandleSignup creates a new account via public self-registration. The first
+// registered account bootstraps as admin; subsequent accounts default to operator.
+func (wa *WebAuth) HandleSignup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	if !wa.allowRegistration {
+		writeJSON(w, map[string]string{"error": "self-registration is disabled"})
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if req.Password != req.Confirm {
+		writeJSON(w, map[string]string{"error": "passwords do not match"})
+		return
+	}
+
+	role := "operator"
+	if !wa.HasUsers() {
+		role = "admin"
+	}
+	if err := wa.CreateUser(req.Username, req.Email, req.Password, role); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if token, _, err := wa.Authenticate(req.Username, req.Password); err == nil {
+		http.SetCookie(w, &http.Cookie{
+			Name: "phantom_session", Value: token, Path: "/",
+			MaxAge: 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			Secure: r.TLS != nil,
+		})
+	}
+	writeJSON(w, map[string]string{"status": "ok", "role": role})
+}
+
 func (wa *WebAuth) GetOnlineOperators() []string {
 	wa.mu.RLock()
 	defer wa.mu.RUnlock()
@@ -581,7 +638,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
-<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a></div>
+<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>
 </div>
 </div>
 </body></html>`
@@ -626,7 +683,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
-<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a></div>
+<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>
 </div>
 </div>
 </body></html>`
@@ -670,6 +727,54 @@ async function doSetup(){
   const resp = await fetch('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email, password, confirm})});
   const data = await resp.json();
   if (!resp.ok || data.error) { err.textContent = data.error || 'Setup failed'; err.style.display = 'block'; return; }
+  window.location.href = '/';
+}
+</script>
+</body></html>`
+
+
+const signupPageHTML = `<!DOCTYPE html><html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phantom C2 — Create Account</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
+.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
+.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
+h1{font-size:24px;font-weight:800;margin-bottom:6px}
+.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
+.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
+.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
+.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
+.btn:hover{filter:brightness(1.12)}
+.error{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
+.back{display:block;text-align:center;margin-top:20px;font-size:12px;color:#8b96b5;text-decoration:none}
+.back:hover{color:#c4b5fd}
+</style></head><body>
+<div class="bg"></div>
+<div class="card">
+<h1>Create Account</h1>
+<div class="sub">Register a new Phantom C2 operator account.</div>
+<div class="error" id="err"></div>
+<div class="field"><label>Username</label><input id="username" autofocus required></div>
+<div class="field"><label>Email</label><input id="email" type="email" required></div>
+<div class="field"><label>Password</label><input id="password" type="password" required></div>
+<div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
+<button class="btn" onclick="doSignup()">Create Account</button>
+<a class="back" href="/login">Back to sign in</a>
+</div>
+<script>
+async function doSignup(){
+  const username = document.getElementById('username').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+  const confirm = document.getElementById('confirm').value;
+  const err = document.getElementById('err');
+  err.style.display = 'none';
+  const resp = await fetch('/api/signup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email, password, confirm})});
+  const data = await resp.json();
+  if (!resp.ok || data.error) { err.textContent = data.error || 'Signup failed'; err.style.display = 'block'; return; }
   window.location.href = '/';
 }
 </script>

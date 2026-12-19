@@ -27,7 +27,7 @@ type WebUI struct {
 
 // New creates a new WebUI instance.
 func New(srv *server.Server, bindAddr string) *WebUI {
-	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth(srv.DB, srv.Config.SMTP)}
+	w := &WebUI{server: srv, bindAddr: bindAddr, auth: NewWebAuth(srv.DB, srv.Config.SMTP, srv.Config.Server.AllowRegistration)}
 	// Wire DB to payload history so records survive server restarts
 	if srv.DB != nil {
 		payloadDB = srv.DB
@@ -48,6 +48,8 @@ func (w *WebUI) Start() error {
 	// Auth pages (no auth required)
 	mux.HandleFunc("/login", w.auth.HandleLogin)
 	mux.HandleFunc("/logout", w.auth.HandleLogout)
+	mux.HandleFunc("/signup", w.auth.HandleSignupPage)
+	mux.HandleFunc("/api/signup", w.auth.HandleSignup)
 
 	// Password reset (no auth required)
 	mux.HandleFunc("/forgot", w.auth.HandleForgot)

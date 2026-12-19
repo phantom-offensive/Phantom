@@ -33,6 +33,8 @@ type ServerConfig struct {
 	DefaultSleep  int    `yaml:"default_sleep"`
 	DefaultJitter int    `yaml:"default_jitter"`
 	StagingToken  string `yaml:"staging_token"`
+	// AllowRegistration enables the public self-registration page.
+	AllowRegistration bool `yaml:"allow_registration"`
 }
 
 // ListenerConf holds listener configuration from the config file.
@@ -64,8 +66,9 @@ func LoadConfig(path string) (*Config, error) {
 			Database:      "data/phantom.db",
 			RSAPrivateKey: "configs/server.key",
 			RSAPublicKey:  "configs/server.pub",
-			DefaultSleep:  10,
-			DefaultJitter: 20,
+			DefaultSleep:      10,
+			DefaultJitter:     20,
+			AllowRegistration: true,
 		},
 		SMTP: SMTPConfig{
 			Port: 587,
