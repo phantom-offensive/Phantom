@@ -37,6 +37,7 @@ type PayloadResponse struct {
 	FilePath string `json:"filepath,omitempty"`
 	Size     string `json:"size,omitempty"`
 	Type     string `json:"type,omitempty"`
+	BuildID  string `json:"build_id,omitempty"`
 }
 
 // handlePayloadTypes returns all available payload types.
@@ -273,7 +274,10 @@ func (w *WebUI) buildCImplant(req PayloadRequest) PayloadResponse {
 	if err := os.MkdirAll(filepath.Join("build", "agents"), 0755); err != nil {
 		return PayloadResponse{Success: false, Message: err.Error()}
 	}
-	filename := fmt.Sprintf("phantom-implant_c_%s_%s%s", safeProfile, req.Type, ext)
+	buildID := implantBuildID(implantDir)
+	safeBuildID := sanitizeFileToken(buildID)
+
+	filename := fmt.Sprintf("phantom-implant_c_%s_%s_%s%s", safeProfile, safeBuildID, req.Type, ext)
 	destPath := filepath.Join("build", "agents", filename)
 	if err := os.WriteFile(destPath, data, 0755); err != nil {
 		return PayloadResponse{Success: false, Message: err.Error()}
@@ -286,12 +290,43 @@ func (w *WebUI) buildCImplant(req PayloadRequest) PayloadResponse {
 	AddPayloadRecord(req.Type, filename, destPath, size, req.ListenerURL)
 	return PayloadResponse{
 		Success:  true,
-		Message:  fmt.Sprintf("C implant built (%s, profile %s, %s)", req.Type, profile, size),
+		Message:  fmt.Sprintf("C implant built (%s, profile %s, build %s, %s)", req.Type, profile, buildID, size),
 		Filename: filename,
 		FilePath: destPath,
 		Size:     size,
 		Type:     req.Type,
+		BuildID:  buildID,
 	}
+}
+
+// implantBuildID returns the PhantomImplant git revision (short SHA, with
+// "-dirty" when the working tree has uncommitted changes).
+func implantBuildID(dir string) string {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return "unknown"
+	}
+	sha := strings.TrimSpace(string(out))
+	if sha == "" {
+		return "unknown"
+	}
+	if st, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); err == nil && strings.TrimSpace(string(st)) != "" {
+		sha += "-dirty"
+	}
+	return sha
+}
+
+func sanitizeFileToken(s string) string {
+	out := ""
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			out += string(r)
+		}
+	}
+	if out == "" {
+		return "unknown"
+	}
+	return out
 }
 
 // buildAgentBinary cross-compiles an agent binary.
