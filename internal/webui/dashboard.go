@@ -1705,7 +1705,7 @@ make debug      # console + test harness</pre>
         </div>
 
         <!-- Webhook Notifications -->
-        <div class="card">
+        <div class="card" id="card-webhook">
           <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
             <h3><span>🔔</span> Webhook Notifications</h3>
             <button class="qbtn" onclick="testWebhook()" style="font-size:11px">Test</button>
@@ -1725,7 +1725,7 @@ make debug      # console + test harness</pre>
         </div>
 
         <!-- API Keys -->
-        <div class="card">
+        <div class="card" id="card-apikeys">
           <div class="card-header"><h3><span>🔐</span> API Keys</h3></div>
           <div class="card-body padded">
             <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Generate API keys for scripting and automation. Use with <code>X-API-Key</code> header or <code>Authorization: Bearer</code>.</p>
@@ -4600,6 +4600,7 @@ async function createAPIKey() {
   }
 }
 async function loadAPIKeys() {
+  if (!window._me || window._me.role !== 'admin') return;
   const list = document.getElementById('apikey-list');
   if (!list) return;
   const keys = await fetchJ('/api/keys');
@@ -4770,6 +4771,7 @@ async function bulkRemoveDead() {
 
 // ──── Webhook ────
 async function loadWebhook() {
+  if (!window._me || window._me.role !== 'admin') return;
   try {
     const resp = await fetch('/api/webhook');
     const data = await resp.json();
@@ -5325,11 +5327,25 @@ async function fetchMe() {
   try {
     const r = await fetch('/api/auth/me');
     window._me = r.ok ? await r.json() : null;
-    if (window._me && window._me.role === 'admin') {
-      const btn = document.getElementById('nav-users');
-      if (btn) btn.style.display = '';
-    }
   } catch(e) { window._me = null; }
+  const role = window._me && window._me.role;
+  if (role === 'admin') {
+    const btn = document.getElementById('nav-users');
+    if (btn) btn.style.display = '';
+    loadAPIKeys();
+  } else {
+    var wk = document.getElementById('card-webhook');
+    var ak = document.getElementById('card-apikeys');
+    if (wk) wk.style.display = 'none';
+    if (ak) ak.style.display = 'none';
+  }
+  if (role === 'viewer') {
+    ['terminal', 'payloads', 'files', 'redirector'].forEach(function(p) {
+      document.querySelectorAll('.sidebar-btn').forEach(function(b) {
+        if ((b.getAttribute('onclick') || '').indexOf("nav('" + p + "')") >= 0) b.style.display = 'none';
+      });
+    });
+  }
 }
 
 function roleBadge(role) {
@@ -5424,7 +5440,6 @@ async function changeMyPassword() {
 
 // ──── Init ────
 fetchMe();
-loadAPIKeys();
 loadTaskQueue();
 loadPayloadHistory();
 setInterval(loadTaskQueue, 8000);

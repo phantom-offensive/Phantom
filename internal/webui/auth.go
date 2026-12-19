@@ -295,49 +295,79 @@ func (wa *WebAuth) ValidateRequest(r *http.Request) *WebSession {
 	return session
 }
 
-// AuthMiddleware wraps handlers requiring authentication.
-// Supports both cookie-based sessions and API key authentication.
-func (wa *WebAuth) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Check session cookie first
-		session := wa.ValidateRequest(r)
-		if session != nil {
-			next(w, r)
-			return
-		}
-		// Check API key (for scripting/automation)
-		if ValidateAPIKey(r) {
-			next(w, r)
-			return
-		}
-		// Login pages don't need auth
-		if r.URL.Path == "/login" || r.URL.Path == "/api/login" {
-			next(w, r)
-			return
-		}
-		// API endpoints: return JSON 401 so fetch() gets parseable JSON, not HTML
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			fmt.Fprint(w, `{"error":"session expired — please log in again"}`)
-			return
-		}
-		http.Redirect(w, r, "/login", 302)
-	}
+// Role hierarchy: viewer < operator < admin.
+var roleRank = map[string]int{"viewer": 1, "operator": 2, "admin": 3}
+
+func roleAtLeast(role, min string) bool {
+	return roleRank[role] >= roleRank[min]
 }
 
-// AdminMiddleware restricts a route to admin-role sessions.
-func (wa *WebAuth) AdminMiddleware(next http.HandlerFunc) http.HandlerFunc {
+// authenticateRequest resolves the acting username and role from either a
+// session cookie or an API key. Returns ok=false when neither is valid.
+func (wa *WebAuth) authenticateRequest(r *http.Request) (string, string, bool) {
+	if s := wa.ValidateRequest(r); s != nil {
+		return s.Username, s.Role, true
+	}
+	if key := ValidateAPIKeyInfo(r); key != nil {
+		role := key.Role
+		if role == "" {
+			role = "operator"
+		}
+		return "apikey:" + key.Name, role, true
+	}
+	return "", "", false
+}
+
+// RequireRole wraps a handler, requiring an authenticated session (or API key)
+// whose role is at least minRole ("viewer", "operator" or "admin").
+func (wa *WebAuth) RequireRole(minRole string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		session := wa.ValidateRequest(r)
-		if session == nil || session.Role != "admin" {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			fmt.Fprint(w, `{"error":"admin privileges required"}`)
+		_, role, ok := wa.authenticateRequest(r)
+		if !ok {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"error":"session expired — please log in again"}`)
+				return
+			}
+			http.Redirect(w, r, "/login", 302)
+			return
+		}
+		if !roleAtLeast(role, minRole) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprintf(w, `{"error":"forbidden: requires %s role"}`, minRole)
+				return
+			}
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		next(w, r)
 	}
+}
+
+// RequireRoleWrite applies readRole to safe (read-only) methods and writeRole
+// to state-changing methods.
+func (wa *WebAuth) RequireRoleWrite(readRole, writeRole string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		required := writeRole
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			required = readRole
+		}
+		wa.RequireRole(required, next)(w, r)
+	}
+}
+
+// AuthMiddleware wraps handlers requiring authentication (any role).
+func (wa *WebAuth) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return wa.RequireRole("viewer", next)
+}
+
+// AdminMiddleware restricts a route to admin-role sessions/keys.
+func (wa *WebAuth) AdminMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return wa.RequireRole("admin", next)
 }
 
 func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
@@ -600,7 +630,6 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 </div>
 </div>
 </body></html>`
-
 
 const setupPageHTML = `<!DOCTYPE html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

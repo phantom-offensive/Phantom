@@ -19,8 +19,8 @@ type userInfo struct {
 
 // operator returns the username of the authenticated session, or "unknown".
 func (w *WebUI) operator(r *http.Request) string {
-	if s := w.auth.ValidateRequest(r); s != nil {
-		return s.Username
+	if u, _, ok := w.auth.authenticateRequest(r); ok {
+		return u
 	}
 	return "unknown"
 }

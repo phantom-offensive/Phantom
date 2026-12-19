@@ -22,6 +22,7 @@ var (
 type APIKey struct {
 	Key       string `json:"key"`
 	Name      string `json:"name"`
+	Role      string `json:"role"`
 	CreatedAt string `json:"created_at"`
 	LastUsed  string `json:"last_used"`
 	Requests  int    `json:"requests"`
@@ -33,9 +34,8 @@ func generateAPIKey() string {
 	return "ph-" + hex.EncodeToString(b)
 }
 
-// ValidateAPIKey checks if a request has a valid API key in the header.
-// Used as an alternative to cookie-based session auth for scripting.
-func ValidateAPIKey(r *http.Request) bool {
+// ValidateAPIKeyInfo returns the API key entry for a request, or nil.
+func ValidateAPIKeyInfo(r *http.Request) *APIKey {
 	key := r.Header.Get("X-API-Key")
 	if key == "" {
 		// Also check Authorization: Bearer <key>
@@ -45,18 +45,24 @@ func ValidateAPIKey(r *http.Request) bool {
 		}
 	}
 	if key == "" {
-		return false
+		return nil
 	}
 
 	apiKeysMu.Lock()
 	defer apiKeysMu.Unlock()
 	ak, ok := apiKeys[key]
 	if !ok {
-		return false
+		return nil
 	}
 	ak.LastUsed = time.Now().Format("2006-01-02 15:04:05")
 	ak.Requests++
-	return true
+	return ak
+}
+
+// ValidateAPIKey checks if a request has a valid API key in the header.
+// Used as an alternative to cookie-based session auth for scripting.
+func ValidateAPIKey(r *http.Request) bool {
+	return ValidateAPIKeyInfo(r) != nil
 }
 
 func (w *WebUI) handleAPIKeys(rw http.ResponseWriter, r *http.Request) {
@@ -68,6 +74,7 @@ func (w *WebUI) handleAPIKeys(rw http.ResponseWriter, r *http.Request) {
 			masked := APIKey{
 				Key:       k.Key[:12] + "..." + k.Key[len(k.Key)-4:],
 				Name:      k.Name,
+				Role:      k.Role,
 				CreatedAt: k.CreatedAt,
 				LastUsed:  k.LastUsed,
 				Requests:  k.Requests,
@@ -91,14 +98,19 @@ func (w *WebUI) handleAPIKeys(rw http.ResponseWriter, r *http.Request) {
 			req.Name = "api-key"
 		}
 		key := generateAPIKey()
+		_, role, _ := w.auth.authenticateRequest(r)
+		if role == "" {
+			role = "operator"
+		}
 		apiKeysMu.Lock()
 		apiKeys[key] = &APIKey{
 			Key:       key,
 			Name:      req.Name,
+			Role:      role,
 			CreatedAt: time.Now().Format("2006-01-02 15:04:05"),
 		}
 		apiKeysMu.Unlock()
-		writeJSON(rw, map[string]string{"key": key, "name": req.Name, "status": "created"})
+		writeJSON(rw, map[string]string{"key": key, "name": req.Name, "role": role, "status": "created"})
 
 	case "revoke":
 		if len(req.Key) == 0 {
