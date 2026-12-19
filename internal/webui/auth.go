@@ -69,7 +69,7 @@ func (wa *WebAuth) SetupAdmin(username, email, password string) error {
 	if wa.HasUsers() {
 		return errors.New("setup already complete")
 	}
-	return wa.CreateUser(username, email, password, "admin")
+	return wa.CreateUser(username, email, password, "operator")
 }
 
 // CreateUser adds a new operator account.
@@ -297,13 +297,6 @@ func (wa *WebAuth) ValidateRequest(r *http.Request) *WebSession {
 	return session
 }
 
-// Role hierarchy: viewer < operator < admin.
-var roleRank = map[string]int{"viewer": 1, "operator": 2, "admin": 3}
-
-func roleAtLeast(role, min string) bool {
-	return roleRank[role] >= roleRank[min]
-}
-
 // authenticateRequest resolves the acting username and role from either a
 // session cookie or an API key. Returns ok=false when neither is valid.
 func (wa *WebAuth) authenticateRequest(r *http.Request) (string, string, bool) {
@@ -320,12 +313,11 @@ func (wa *WebAuth) authenticateRequest(r *http.Request) (string, string, bool) {
 	return "", "", false
 }
 
-// RequireRole wraps a handler, requiring an authenticated session (or API key)
-// whose role is at least minRole ("viewer", "operator" or "admin").
-func (wa *WebAuth) RequireRole(minRole string, next http.HandlerFunc) http.HandlerFunc {
+// RequireRole is kept for route compatibility but no longer restricts by role:
+// every authenticated account has access to all features.
+func (wa *WebAuth) RequireRole(_ string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, role, ok := wa.authenticateRequest(r)
-		if !ok {
+		if _, _, ok := wa.authenticateRequest(r); !ok {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
@@ -335,41 +327,23 @@ func (wa *WebAuth) RequireRole(minRole string, next http.HandlerFunc) http.Handl
 			http.Redirect(w, r, "/login", 302)
 			return
 		}
-		if !roleAtLeast(role, minRole) {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				fmt.Fprintf(w, `{"error":"forbidden: requires %s role"}`, minRole)
-				return
-			}
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
 		next(w, r)
 	}
 }
 
-// RequireRoleWrite applies readRole to safe (read-only) methods and writeRole
-// to state-changing methods.
-func (wa *WebAuth) RequireRoleWrite(readRole, writeRole string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		required := writeRole
-		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			required = readRole
-		}
-		wa.RequireRole(required, next)(w, r)
-	}
+// RequireRoleWrite applies the same authentication-only check for all methods.
+func (wa *WebAuth) RequireRoleWrite(_, _ string, next http.HandlerFunc) http.HandlerFunc {
+	return wa.RequireRole("", next)
 }
 
-// AuthMiddleware wraps handlers requiring authentication (any role).
+// AuthMiddleware requires an authenticated session or API key.
 func (wa *WebAuth) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return wa.RequireRole("viewer", next)
+	return wa.RequireRole("", next)
 }
 
-// AdminMiddleware restricts a route to admin-role sessions/keys.
+// AdminMiddleware now only requires authentication (roles are no longer used).
 func (wa *WebAuth) AdminMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return wa.RequireRole("admin", next)
+	return wa.RequireRole("", next)
 }
 
 func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
@@ -551,10 +525,7 @@ func (wa *WebAuth) HandleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role := "operator"
-	if !wa.HasUsers() {
-		role = "admin"
-	}
+	const role = "operator"
 	if err := wa.CreateUser(req.Username, req.Email, req.Password, role); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return

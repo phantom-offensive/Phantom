@@ -575,7 +575,7 @@ tr.clickable { cursor: pointer; }
     <button class="sidebar-btn" onclick="nav('templates')" title="Command Templates">📑<span class="sb-label">Templates</span></button>
     <button class="sidebar-btn" onclick="nav('audit')" title="Audit Log">📝<span class="sb-label">Audit</span></button>
     <button class="sidebar-btn" onclick="nav('events')" title="Events">📜<span class="sb-label">Events</span></button>
-    <button class="sidebar-btn" id="nav-users" style="display:none" onclick="nav('users')" title="Users">👥<span class="sb-label">Users</span></button>
+    <button class="sidebar-btn" id="nav-users" onclick="nav('users')" title="Users">👥<span class="sb-label">Users</span></button>
     <button class="sidebar-btn" onclick="nav('settings')" title="Settings">⚙️<span class="sb-label">Settings</span></button>
     <button class="sidebar-btn" onclick="nav('diagnostics')" title="Diagnostics">🩺<span class="sb-label">Diagnostics</span></button>
     <button class="sidebar-btn" onclick="nav('redirector')" title="Redirector">🔄<span class="sb-label">Redirector</span></button>
@@ -1659,17 +1659,10 @@ make debug      # console + test harness</pre>
       <div class="card" style="margin-top:14px">
         <div class="card-header"><h3><span>➕</span> Create Account</h3></div>
         <div class="card-body padded">
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:10px;align-items:end">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px;align-items:end">
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Username</label><input id="nu-username" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Email</label><input id="nu-email" type="email" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
             <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Password</label><input id="nu-password" type="password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box"></div>
-            <div><label style="display:block;font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Role</label>
-              <select id="nu-role" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px">
-                <option value="operator">operator</option>
-                <option value="viewer">viewer</option>
-                <option value="admin">admin</option>
-              </select>
-            </div>
             <button class="btn" onclick="createUser()" style="padding:8px 14px;font-size:12px">Create</button>
           </div>
         </div>
@@ -4600,7 +4593,6 @@ async function createAPIKey() {
   }
 }
 async function loadAPIKeys() {
-  if (!window._me || window._me.role !== 'admin') return;
   const list = document.getElementById('apikey-list');
   if (!list) return;
   const keys = await fetchJ('/api/keys');
@@ -4771,7 +4763,6 @@ async function bulkRemoveDead() {
 
 // ──── Webhook ────
 async function loadWebhook() {
-  if (!window._me || window._me.role !== 'admin') return;
   try {
     const resp = await fetch('/api/webhook');
     const data = await resp.json();
@@ -5328,24 +5319,9 @@ async function fetchMe() {
     const r = await fetch('/api/auth/me');
     window._me = r.ok ? await r.json() : null;
   } catch(e) { window._me = null; }
-  const role = window._me && window._me.role;
-  if (role === 'admin') {
-    const btn = document.getElementById('nav-users');
-    if (btn) btn.style.display = '';
-    loadAPIKeys();
-  } else {
-    var wk = document.getElementById('card-webhook');
-    var ak = document.getElementById('card-apikeys');
-    if (wk) wk.style.display = 'none';
-    if (ak) ak.style.display = 'none';
-  }
-  if (role === 'viewer') {
-    ['terminal', 'payloads', 'files', 'redirector'].forEach(function(p) {
-      document.querySelectorAll('.sidebar-btn').forEach(function(b) {
-        if ((b.getAttribute('onclick') || '').indexOf("nav('" + p + "')") >= 0) b.style.display = 'none';
-      });
-    });
-  }
+  const btn = document.getElementById('nav-users');
+  if (btn) btn.style.display = '';
+  loadAPIKeys();
 }
 
 function roleBadge(role) {
@@ -5388,7 +5364,7 @@ async function createUser() {
   const username = document.getElementById('nu-username').value.trim();
   const email = document.getElementById('nu-email').value.trim();
   const password = document.getElementById('nu-password').value;
-  const role = document.getElementById('nu-role').value;
+  const role = 'operator';
   if (!username || !email || !password) { setUsersStatus('Username, email and password are required', true); return; }
   const resp = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, email, password, role})});
   const data = await resp.json();

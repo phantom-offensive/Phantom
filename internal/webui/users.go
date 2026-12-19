@@ -100,19 +100,15 @@ func (w *WebUI) handleUserDelete(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]string{"error": err.Error()})
 		return
 	}
-	targetRole := ""
+	found := false
 	for _, u := range users {
 		if u.Username == req.Username {
-			targetRole = u.Role
+			found = true
 			break
 		}
 	}
-	if targetRole == "" {
+	if !found {
 		writeJSON(rw, map[string]string{"error": "user not found"})
-		return
-	}
-	if targetRole == "admin" && w.auth.CountAdmins() <= 1 {
-		writeJSON(rw, map[string]string{"error": "cannot delete the last admin"})
 		return
 	}
 
