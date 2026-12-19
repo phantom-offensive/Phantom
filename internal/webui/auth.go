@@ -665,125 +665,152 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-const loginPageHTML = `<!DOCTYPE html><html><head>
+const authPageCSS = `
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--acc:#00ff88;--acc2:#22d3ee;--bg:#020805;--panel:rgba(5,16,10,0.9);--border:rgba(0,255,136,0.22);--border2:rgba(0,255,136,0.5);--text:#e6fff0;--muted:#7fae94;--dim:#4c7a60;--mono:'JetBrains Mono','Cascadia Code',Consolas,ui-monospace,monospace}
+html,body{min-height:100%}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;color:var(--text);padding:20px;overflow-x:hidden;position:relative}
+#fx-matrix,#fx-grid,#fx-scan,#fx-vignette{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#fx-grid{inset:-2px;background-image:linear-gradient(rgba(255,255,255,0.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.035) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0.9),transparent 78%);mask-image:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0.9),transparent 78%);animation:gridpan 28s linear infinite}
+@keyframes gridpan{from{background-position:0 0,0 0}to{background-position:0 44px,44px 0}}
+#fx-scan{background:repeating-linear-gradient(0deg,rgba(255,255,255,0.025) 0 1px,transparent 1px 3px);mix-blend-mode:overlay;opacity:.55;overflow:hidden}
+#fx-scan::after{content:'';position:absolute;left:0;right:0;top:-160px;height:140px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--acc) 12%,transparent),transparent);animation:scanbar 8s linear infinite}
+@keyframes scanbar{0%{top:-160px}100%{top:110%}}
+#fx-vignette{background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--acc) 16%,transparent),transparent 55%),radial-gradient(ellipse at 0% 100%,color-mix(in srgb,var(--acc2) 12%,transparent),transparent 55%),radial-gradient(ellipse at 50% 50%,transparent 50%,rgba(0,0,0,0.6) 100%)}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes pulseglow{0%,100%{box-shadow:0 4px 22px color-mix(in srgb,var(--acc) 25%,transparent)}50%{box-shadow:0 4px 34px color-mix(in srgb,var(--acc) 45%,transparent)}}
+a{color:var(--acc);text-decoration:none;transition:color .2s,text-shadow .2s}
+a:hover{color:var(--text);text-shadow:0 0 12px color-mix(in srgb,var(--acc) 60%,transparent)}
+.card{position:relative;width:100%;max-width:460px;border-radius:18px;overflow:hidden;border:1px solid var(--border);background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 30px 90px rgba(0,0,0,0.7),0 0 60px color-mix(in srgb,var(--acc) 12%,transparent);z-index:1}
+.card::before{content:'';position:absolute;top:0;left:0;width:16px;height:16px;border-top:2px solid var(--acc);border-left:2px solid var(--acc);opacity:.7;pointer-events:none}
+.card::after{content:'';position:absolute;bottom:0;right:0;width:16px;height:16px;border-bottom:2px solid var(--acc2);border-right:2px solid var(--acc2);opacity:.7;pointer-events:none}
+.card.wide{max-width:880px}
+.two-body{display:flex}
+.termbar{display:flex;align-items:center;gap:8px;padding:10px 16px;background:rgba(0,0,0,0.4);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.4px}
+.termbar .dots{display:flex;gap:6px;margin-right:6px}
+.termbar .dots span{width:10px;height:10px;border-radius:50%;background:var(--border2);opacity:.6}
+.termbar .dots span:nth-child(2){background:var(--acc2);opacity:.55}
+.termbar .dots span:nth-child(3){background:var(--acc);opacity:.55}
+.termbar .path{flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inner{padding:36px 36px 32px}
+.brandpane{flex:1.05;padding:40px 34px;display:flex;flex-direction:column;justify-content:center;gap:14px;background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 12%,transparent),transparent 62%);border-right:1px solid var(--border)}
+.brandpane .mark{filter:drop-shadow(0 0 24px color-mix(in srgb,var(--acc) 45%,transparent))}
+.brandpane .mark svg{width:100%;max-width:240px;height:auto;display:block}
+.brandpane h1{font-size:28px;margin:0;background:linear-gradient(135deg,var(--acc),var(--acc2) 60%,var(--text));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.shell{margin-top:4px;font-family:var(--mono);font-size:11px;line-height:1.95;color:var(--muted)}
+.shell .ok{color:var(--acc)}
+.cursor{display:inline-block;width:8px;height:13px;background:var(--acc);vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
+h1,h2{font-family:var(--mono);font-weight:700;letter-spacing:-0.2px}
+h1{font-size:22px;margin-bottom:6px}
+h2{font-size:19px;margin-bottom:4px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:24px;font-family:var(--mono)}
+.prompt{color:var(--acc)}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1.4px;margin-bottom:6px;font-family:var(--mono)}
+.field input{width:100%;padding:12px 14px;background:rgba(0,0,0,0.45);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;font-family:var(--mono);outline:none;box-sizing:border-box;transition:border .2s,box-shadow .2s}
+.field input:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent),0 0 22px color-mix(in srgb,var(--acc) 20%,transparent)}
+.field input::placeholder{color:var(--dim)}
+.btn{width:100%;padding:13px;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#02120a;border:none;border-radius:10px;font-size:13px;font-weight:800;font-family:var(--mono);letter-spacing:.8px;text-transform:uppercase;cursor:pointer;box-shadow:0 4px 24px color-mix(in srgb,var(--acc) 35%,transparent);transition:filter .2s,transform .15s;animation:pulseglow 3.2s ease-in-out infinite}
+.btn:hover{filter:brightness(1.15);transform:translateY(-1px)}
+.error,.err,.msg{display:none;padding:11px 13px;border-radius:10px;margin-bottom:16px;font-size:12px;font-family:var(--mono);line-height:1.5}
+.error,.err{background:rgba(244,63,94,0.12);color:#fda4af;border:1px solid rgba(244,63,94,0.35)}
+.msg{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc);border:1px solid var(--border2)}
+.foot{text-align:center;margin-top:22px;font-size:11px;color:var(--dim);font-family:var(--mono)}
+.foot a{margin:0 4px}
+.back{display:block;text-align:center;margin-top:20px;font-size:12px;color:var(--muted);text-decoration:none;font-family:var(--mono)}
+.back:hover{color:var(--acc)}
+.note{color:var(--muted);font-size:12px;line-height:1.7;font-family:var(--mono)}
+.center{text-align:center}
+@media(prefers-reduced-motion:reduce){#fx-matrix{display:none!important}#fx-grid,#fx-scan::after,.btn,.cursor{animation:none!important}}
+@media(max-width:720px){.two-body{flex-direction:column}.brandpane{border-right:none;border-bottom:1px solid var(--border);padding:30px 24px}.inner{padding:28px 24px}}
+`
+
+const authFXHTML = `<canvas id="fx-matrix" aria-hidden="true"></canvas><div id="fx-grid" aria-hidden="true"></div><div id="fx-scan" aria-hidden="true"></div><div id="fx-vignette" aria-hidden="true"></div>`
+
+const authFXScript = `<script>
+(function(){
+  var presets={matrix:['#00ff88','#22d3ee'],phantom:['#a855f7','#22d3ee'],dark:['#a855f7','#22d3ee'],neon:['#22d3ee','#a855f7'],abyss:['#38bdf8','#818cf8'],ice:['#38bdf8','#818cf8'],blood:['#f43f5e','#fb7185'],toxic:['#4ade80','#a3e635'],gold:['#f59e0b','#fbbf24'],amber:['#fb923c','#fbbf24'],sunset:['#fb923c','#f43f5e']};
+  var saved=localStorage.getItem('phantom-theme-preset')||'matrix';
+  var pal=presets[saved]||presets.matrix;
+  document.documentElement.style.setProperty('--acc',pal[0]);
+  document.documentElement.style.setProperty('--acc2',pal[1]);
+  var c=document.getElementById('fx-matrix');
+  if(!c) return;
+  var ctx=c.getContext('2d');
+  var glyphs='アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF<>{}[]/\\$#%&*+=';
+  if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){ c.style.display='none'; return; }
+  var fs=14,cols=0,drops=[],last=0,raf=0,dpr=1;
+  function resize(){ dpr=Math.min(window.devicePixelRatio||1,2); c.width=Math.floor(innerWidth*dpr); c.height=Math.floor(innerHeight*dpr); c.style.width=innerWidth+'px'; c.style.height=innerHeight+'px'; ctx.setTransform(dpr,0,0,dpr,0,0); fs=innerWidth<700?12:14; cols=Math.ceil(innerWidth/fs); drops=[]; for(var i=0;i<cols;i++) drops.push(Math.random()*-70); }
+  function draw(ts){ raf=0; if(!document.hidden){ if(ts-last>=55){ last=ts; var w=innerWidth,h=innerHeight; ctx.fillStyle='rgba(2,8,5,0.14)'; ctx.fillRect(0,0,w,h); ctx.font=fs+'px "JetBrains Mono",Consolas,ui-monospace,monospace'; for(var i=0;i<cols;i++){ var y=drops[i]*fs; if(y>0){ var ch=glyphs[(Math.random()*glyphs.length)|0]; ctx.fillStyle=Math.random()>0.975?'#eafff2':(Math.random()>0.45?pal[0]:pal[1]); ctx.globalAlpha=Math.random()>0.4?0.9:0.45; ctx.fillText(ch,i*fs,y); ctx.globalAlpha=1; } drops[i]++; if(y>h&&Math.random()>0.975) drops[i]=Math.random()*-30; } } raf=requestAnimationFrame(draw); } }
+  function start(){ if(!raf){ resize(); raf=requestAnimationFrame(draw); } }
+  window.addEventListener('resize',function(){ if(!raf) resize(); });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) start(); });
+  start();
+})();
+</script>`
+
+const authLogoSVG = `<svg viewBox="0 0 260 130" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b2g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00ff88"/><stop offset="55%" stop-color="#22d3ee"/><stop offset="100%" stop-color="#7dffc0"/></linearGradient></defs><path d="M130 10 L232 78 L206 92 L158 84 L144 74 L132 88 L130 80 L128 88 L116 74 L102 84 L54 92 L28 78 Z" fill="url(#b2g)" opacity="0.95"/><path d="M130 18 L204 80 L150 74 L130 66 Z" fill="rgba(2,8,5,0.4)"/><circle cx="130" cy="54" r="3" fill="#e6fff0" opacity="0.9"/></svg>`
+
+const authFieldForm = `<form method="POST" action="/login">
+<div class="field"><label>Username</label><input type="text" name="username" autofocus required autocomplete="username" placeholder="operator"></div>
+<div class="field"><label>Password</label><input type="password" name="password" required autocomplete="current-password" placeholder="••••••••"></div>
+<div class="field"><label>2FA Code (if enabled)</label><input type="text" name="totp" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code"></div>
+<button type="submit" class="btn">Authenticate</button>
+</form>`
+
+const authLoginHead = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — Login</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;overflow:hidden;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),radial-gradient(600px 500px at 50% 110%,rgba(232,121,249,0.12),transparent 55%),#05070f;animation:drift 18s ease-in-out infinite}
-@keyframes drift{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
-.card{display:flex;width:100%;max-width:780px;border-radius:24px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6),0 0 60px rgba(139,92,246,0.15);border:1px solid #1c2440;background:rgba(14,20,36,0.92)}
-.brand{flex:1.1;padding:48px 40px;background:linear-gradient(160deg,rgba(139,92,246,0.20),rgba(14,20,36,0.55));display:flex;flex-direction:column;justify-content:center;gap:16px;border-right:1px solid rgba(255,255,255,0.04)}
-.brand .mark{display:block;margin:0 0 6px;filter:drop-shadow(0 0 24px rgba(139,92,246,0.35))}
-.brand .mark svg{width:100%;max-width:250px;height:auto;display:block}
-.brand h1{font-size:28px;font-weight:800;letter-spacing:-0.5px;background:linear-gradient(135deg,#c4b5fd,#e879f9 55%,#a5f3fc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.brand p{color:#8b96b5;font-size:13px;line-height:1.7;max-width:280px}
-.form{flex:1;padding:48px 40px}
-.form h2{font-size:22px;font-weight:700;margin-bottom:4px}
-.form .sub{color:#556183;font-size:12px;margin-bottom:26px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;transition:border .2s,box-shadow .2s}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 20px rgba(139,92,246,0.35);transition:filter .2s,transform .2s}
-.btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
-.error{background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px;text-align:center}
-.foot{text-align:center;margin-top:22px;font-size:11px;color:#556183}
-@media(max-width:640px){.card{flex-direction:column}.brand{padding:30px;border-right:none;border-bottom:1px solid rgba(255,255,255,0.04)}.form{padding:30px}}</style></head><body>
-<div class="bg"></div>
-<div class="card">
-<div class="brand">
-<div class="mark"><svg viewBox="0 0 260 130" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b2g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#8b5cf6"/><stop offset="55%" stop-color="#e879f9"/><stop offset="100%" stop-color="#22d3ee"/></linearGradient></defs><path d="M130 10 L232 78 L206 92 L158 84 L144 74 L132 88 L130 80 L128 88 L116 74 L102 84 L54 92 L28 78 Z" fill="url(#b2g)" opacity="0.95"/><path d="M130 18 L204 80 L150 74 L130 66 Z" fill="rgba(10,14,26,0.35)"/><circle cx="130" cy="54" r="3" fill="#a5f3fc" opacity="0.9"/></svg></div>
-<h1>Phantom C2</h1>
-<p>Command &amp; Control for authorized red team operations. Stealth. Precision. Control.</p>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
+<div class="card wide">
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">root@phantom:~/c2 — secure shell</span><span>enc: aes-256-gcm</span></div>
+  <div class="two-body">
+    <div class="brandpane">
+      <div class="mark">` + authLogoSVG + `</div>
+      <h1>PHANTOM C2</h1>
+      <p class="note">Command &amp; Control for authorized red team operations. Stealth. Precision. Control.</p>
+      <div class="shell">
+        <div><span class="prompt">root@phantom:~$</span> ./phantom --status</div>
+        <div>[<span class="prompt">+</span>] tunnel: <span class="ok">encrypted</span></div>
+        <div>[<span class="prompt">+</span>] operator console: <span class="ok">ready</span></div>
+        <div><span class="prompt">root@phantom:~$</span> <span class="cursor"></span></div>
+      </div>
+    </div>
+    <div class="inner" style="flex:1">
+      <h2>Sign in</h2>
+      <div class="sub">// authenticate to access the operations dashboard</div>
+`
+
+const authLoginFoot = `
+      <div class="foot"><a href="/forgot">Forgot password?</a>·<a href="/signup">Create account</a></div>
+    </div>
+  </div>
 </div>
-<div class="form">
-<h2>Sign in</h2>
-<div class="sub">Access your operations dashboard</div>
-<form method="POST" action="/login">
-<div class="field"><label>Username</label><input type="text" name="username" autofocus required></div>
-<div class="field"><label>Password</label><input type="password" name="password" required></div>
-<div class="field"><label>2FA Code (if enabled)</label><input type="text" name="totp" inputmode="numeric" autocomplete="one-time-code"></div>
-<button type="submit" class="btn">Sign In</button>
-</form>
-<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>
-</div>
-</div>
+` + authFXScript + `
 </body></html>`
 
-const loginPageHTMLError = `<!DOCTYPE html><html><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Phantom C2 — Login</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;overflow:hidden;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),radial-gradient(600px 500px at 50% 110%,rgba(232,121,249,0.12),transparent 55%),#05070f;animation:drift 18s ease-in-out infinite}
-@keyframes drift{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
-.card{display:flex;width:100%;max-width:780px;border-radius:24px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6),0 0 60px rgba(139,92,246,0.15);border:1px solid #1c2440;background:rgba(14,20,36,0.92)}
-.brand{flex:1.1;padding:48px 40px;background:linear-gradient(160deg,rgba(139,92,246,0.20),rgba(14,20,36,0.55));display:flex;flex-direction:column;justify-content:center;gap:16px;border-right:1px solid rgba(255,255,255,0.04)}
-.brand .mark{display:block;margin:0 0 6px;filter:drop-shadow(0 0 24px rgba(139,92,246,0.35))}
-.brand .mark svg{width:100%;max-width:250px;height:auto;display:block}
-.brand h1{font-size:28px;font-weight:800;letter-spacing:-0.5px;background:linear-gradient(135deg,#c4b5fd,#e879f9 55%,#a5f3fc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.brand p{color:#8b96b5;font-size:13px;line-height:1.7;max-width:280px}
-.form{flex:1;padding:48px 40px}
-.form h2{font-size:22px;font-weight:700;margin-bottom:4px}
-.form .sub{color:#556183;font-size:12px;margin-bottom:26px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;transition:border .2s,box-shadow .2s}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 20px rgba(139,92,246,0.35);transition:filter .2s,transform .2s}
-.btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
-.error{background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px;text-align:center}
-.foot{text-align:center;margin-top:22px;font-size:11px;color:#556183}
-@media(max-width:640px){.card{flex-direction:column}.brand{padding:30px;border-right:none;border-bottom:1px solid rgba(255,255,255,0.04)}.form{padding:30px}}</style></head><body>
-<div class="bg"></div>
-<div class="card">
-<div class="brand">
-<div class="mark"><svg viewBox="0 0 260 130" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b2g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#8b5cf6"/><stop offset="55%" stop-color="#e879f9"/><stop offset="100%" stop-color="#22d3ee"/></linearGradient></defs><path d="M130 10 L232 78 L206 92 L158 84 L144 74 L132 88 L130 80 L128 88 L116 74 L102 84 L54 92 L28 78 Z" fill="url(#b2g)" opacity="0.95"/><path d="M130 18 L204 80 L150 74 L130 66 Z" fill="rgba(10,14,26,0.35)"/><circle cx="130" cy="54" r="3" fill="#a5f3fc" opacity="0.9"/></svg></div>
-<h1>Phantom C2</h1>
-<p>Command &amp; Control for authorized red team operations. Stealth. Precision. Control.</p>
-</div>
-<div class="form">
-<h2>Sign in</h2>
-<div class="sub">Access your operations dashboard</div>
-<div class="error">Invalid username or password</div><form method="POST" action="/login">
-<div class="field"><label>Username</label><input type="text" name="username" autofocus required></div>
-<div class="field"><label>Password</label><input type="password" name="password" required></div>
-<div class="field"><label>2FA Code (if enabled)</label><input type="text" name="totp" inputmode="numeric" autocomplete="one-time-code"></div>
-<button type="submit" class="btn">Sign In</button>
-</form>
-<div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>
-</div>
-</div>
-</body></html>`
+const loginPageHTML = authLoginHead + authFieldForm + authLoginFoot
 
-const setupPageHTML = `<!DOCTYPE html><html><head>
+const loginPageHTMLError = authLoginHead + `<div class="error" style="display:block">Invalid username or password</div>` + authFieldForm + authLoginFoot
+
+const setupPageHTML = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — First-Time User Account Setup</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
-.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
-h1{font-size:24px;font-weight:800;margin-bottom:6px}
-.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
-.btn:hover{filter:brightness(1.12)}
-.error{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
-</style></head><body>
-<div class="bg"></div>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
 <div class="card">
-<h1>First-Time User Account Setup</h1>
-<div class="sub">Create the first user account for this Phantom C2 instance.</div>
-<div class="error" id="err"></div>
-<div class="field"><label>Username</label><input id="username" autofocus required></div>
-<div class="field"><label>Email</label><input id="email" type="email" required></div>
-<div class="field"><label>Password</label><input id="password" type="password" required></div>
-<div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
-<button class="btn" onclick="doSetup()">Create Account</button>
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">first-run — account setup</span><span>setup</span></div>
+  <div class="inner">
+    <h1>First-Time User Account Setup</h1>
+    <div class="sub">// create the first user account for this Phantom C2 instance</div>
+    <div class="error" id="err"></div>
+    <div class="field"><label>Username</label><input id="username" autofocus required placeholder="operator"></div>
+    <div class="field"><label>Email</label><input id="email" type="email" required placeholder="operator@example.com"></div>
+    <div class="field"><label>Password</label><input id="password" type="password" required placeholder="••••••••"></div>
+    <div class="field"><label>Confirm Password</label><input id="confirm" type="password" required placeholder="••••••••"></div>
+    <button class="btn" onclick="doSetup()">Create Account</button>
+  </div>
 </div>
 <script>
 async function doSetup(){
@@ -799,38 +826,27 @@ async function doSetup(){
   window.location.href = '/';
 }
 </script>
+` + authFXScript + `
 </body></html>`
 
-const signupPageHTML = `<!DOCTYPE html><html><head>
+const signupPageHTML = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — Create Account</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
-.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
-h1{font-size:24px;font-weight:800;margin-bottom:6px}
-.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
-.btn:hover{filter:brightness(1.12)}
-.error{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
-.back{display:block;text-align:center;margin-top:20px;font-size:12px;color:#8b96b5;text-decoration:none}
-.back:hover{color:#c4b5fd}
-</style></head><body>
-<div class="bg"></div>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
 <div class="card">
-<h1>Create Account</h1>
-<div class="sub">Register a new Phantom C2 operator account.</div>
-<div class="error" id="err"></div>
-<div class="field"><label>Username</label><input id="username" autofocus required></div>
-<div class="field"><label>Email</label><input id="email" type="email" required></div>
-<div class="field"><label>Password</label><input id="password" type="password" required></div>
-<div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
-<button class="btn" onclick="doSignup()">Create Account</button>
-<a class="back" href="/login">Back to sign in</a>
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">operator registration — new account</span><span>signup</span></div>
+  <div class="inner">
+    <h1>Create Account</h1>
+    <div class="sub">// register a new Phantom C2 operator account</div>
+    <div class="error" id="err"></div>
+    <div class="field"><label>Username</label><input id="username" autofocus required placeholder="operator"></div>
+    <div class="field"><label>Email</label><input id="email" type="email" required placeholder="operator@example.com"></div>
+    <div class="field"><label>Password</label><input id="password" type="password" required placeholder="••••••••"></div>
+    <div class="field"><label>Confirm Password</label><input id="confirm" type="password" required placeholder="••••••••"></div>
+    <button class="btn" onclick="doSignup()">Create Account</button>
+    <a class="back" href="/login">← back to sign in</a>
+  </div>
 </div>
 <script>
 async function doSignup(){
@@ -846,4 +862,5 @@ async function doSignup(){
   window.location.href = '/';
 }
 </script>
+` + authFXScript + `
 </body></html>`

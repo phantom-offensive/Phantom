@@ -520,11 +520,133 @@ tr.clickable { cursor: pointer; }
   .agent-grid { grid-template-columns: 1fr; }
   .sidebar { display: none; }
 }
+
+/* ══════ PHANTOM MATRIX FX OVERHAUL ══════ */
+:root {
+  --matrix-color: #00ff88;
+  --matrix-dim: rgba(0,255,136,0.55);
+  --matrix-fade: rgba(2,8,5,0.14);
+  --fx-grid-line: rgba(0,255,136,0.05);
+  --fx-aurora-1: rgba(0,255,136,0.10);
+  --fx-aurora-2: rgba(34,211,238,0.08);
+  --fx-aurora-3: rgba(57,255,20,0.06);
+}
+#fx-matrix, #fx-grid, #fx-scan, #fx-vignette {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  z-index: -1; pointer-events: none;
+}
+#fx-matrix { display: block; }
+#fx-grid {
+  inset: -2px;
+  background-image:
+    linear-gradient(var(--fx-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--fx-grid-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.9), transparent 78%);
+  mask-image: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.9), transparent 78%);
+  animation: fxGridPan 28s linear infinite;
+}
+@keyframes fxGridPan { from { background-position: 0 0, 0 0; } to { background-position: 0 44px, 44px 0; } }
+#fx-scan {
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,0.022) 0 1px, transparent 1px 3px);
+  mix-blend-mode: overlay;
+  opacity: 0.55;
+  overflow: hidden;
+}
+#fx-scan::after {
+  content: ''; position: absolute; left: 0; right: 0; top: -160px; height: 140px;
+  background: linear-gradient(180deg, transparent, var(--fx-aurora-1), transparent);
+  animation: fxScanBar 9s linear infinite;
+}
+@keyframes fxScanBar { 0% { top: -160px; } 100% { top: 110%; } }
+#fx-vignette {
+  background:
+    radial-gradient(ellipse at 50% 0%, var(--fx-aurora-1), transparent 55%),
+    radial-gradient(ellipse at 0% 100%, var(--fx-aurora-2), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, var(--fx-aurora-3), transparent 52%),
+    radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(0,0,0,0.55) 100%);
+}
+[data-theme="light"] #fx-matrix, [data-theme="light"] #fx-grid,
+[data-theme="light"] #fx-scan, [data-theme="light"] #fx-vignette { display: none; }
+::selection { background: var(--violet); color: #020805; }
+
+/* Terminal-flavoured chrome */
+.brand, .topbar, .sidebar-btn, .stat-value, .stat-label, .card-header h3,
+.page-title, h1, h2, h3, .mono, code, pre {
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+}
+.topbar {
+  background: linear-gradient(90deg, var(--bg-secondary) 0%, rgba(10,20,15,0.82) 50%, var(--bg-secondary) 100%) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 1px 0 var(--border), 0 10px 34px rgba(0,0,0,0.45), 0 0 26px var(--violet-dim);
+}
+.topbar .brand { letter-spacing: 0.6px; text-shadow: 0 0 20px var(--violet-glow); }
+.sidebar {
+  background: linear-gradient(180deg, var(--bg-secondary) 0%, rgba(6,12,10,0.92) 100%) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-right: 1px solid var(--border);
+  box-shadow: 4px 0 30px rgba(0,0,0,0.35);
+}
+.sidebar-btn { transition: background 0.2s, transform 0.15s, box-shadow 0.2s; }
+.sidebar-btn:hover { text-shadow: 0 0 12px var(--violet-glow); }
+.sidebar-btn.active { animation: fxGlowPulse 2.8s ease-in-out infinite; }
+@keyframes fxGlowPulse {
+  0%, 100% { box-shadow: inset 3px 0 0 var(--violet), 0 0 14px var(--violet-dim); }
+  50% { box-shadow: inset 3px 0 0 var(--violet-light), 0 0 26px var(--violet-glow); }
+}
+.pulse { position: relative; }
+.pulse::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%;
+  border: 1px solid var(--green); animation: fxRing 2s ease-out infinite;
+}
+@keyframes fxRing { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+
+/* Cards: HUD corner brackets + neon hover */
+.card { position: relative; }
+.card::before {
+  content: ''; position: absolute; top: -1px; left: -1px; width: 14px; height: 14px;
+  border-top: 2px solid var(--violet); border-left: 2px solid var(--violet);
+  border-top-left-radius: var(--radius); opacity: 0.55; pointer-events: none;
+}
+.card::after {
+  content: ''; position: absolute; bottom: -1px; right: -1px; width: 14px; height: 14px;
+  border-bottom: 2px solid var(--cyan); border-right: 2px solid var(--cyan);
+  border-bottom-right-radius: var(--radius); opacity: 0.55; pointer-events: none;
+}
+.card-header { border-bottom: 1px solid var(--border); }
+.card-header h3 { letter-spacing: 0.6px; text-transform: uppercase; font-size: 12px; }
+.stat-card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.stat-value { text-shadow: 0 0 18px currentColor; letter-spacing: 0.5px; }
+.stat-label { letter-spacing: 1.2px; }
+::-webkit-scrollbar-thumb { background: var(--border-light); }
+::-webkit-scrollbar-thumb:hover { background: var(--violet); box-shadow: 0 0 8px var(--violet-glow); }
+[data-theme="light"] .topbar,
+[data-theme="light"] .sidebar { background: linear-gradient(135deg, #fff, #f5f3ff 55%, #ecfeff) !important; }
+[data-theme="light"] .stat-value { text-shadow: none; }
+[data-theme="light"] .card::before, [data-theme="light"] .card::after { opacity: 0.35; }
+
+/* FX mode buttons */
+.fx-mode-btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; cursor: pointer; font-family: 'JetBrains Mono', Consolas, monospace; transition: all .18s; }
+.fx-mode-btn:hover { border-color: var(--violet); color: var(--text-primary); }
+.fx-mode-btn.active { border-color: var(--violet); color: var(--violet-light); box-shadow: 0 0 14px var(--violet-dim); background: var(--violet-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  #fx-matrix { display: none !important; }
+  #fx-scan::after, #fx-grid, .sidebar-btn.active, .pulse::after { animation: none !important; }
+}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
+
+<!-- Background FX layers -->
+<canvas id="fx-matrix" aria-hidden="true"></canvas>
+<div id="fx-grid" aria-hidden="true"></div>
+<div id="fx-scan" aria-hidden="true"></div>
+<div id="fx-vignette" aria-hidden="true"></div>
 
 <!-- TOPBAR -->
 <div class="topbar">
@@ -583,6 +705,7 @@ tr.clickable { cursor: pointer; }
     <button class="sidebar-btn" onclick="nav('docs')" title="Documentation">📖<span class="sb-label">Docs</span></button>
     <div style="flex:1"></div>
     <button class="sidebar-btn" onclick="toggleTheme()" title="Toggle Theme" id="theme-btn">🌙<span class="sb-label">Theme</span></button>
+    <button class="sidebar-btn" onclick="cycleFx()" title="Cycle background FX" id="fx-btn">🌌<span class="sb-label">FX</span></button>
   </div>
 
   <div class="content">
@@ -1724,6 +1847,8 @@ make debug      # console + test harness</pre>
           <div class="card-body padded">
             <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Choose a color theme.</p>
             <div id="theme-swatches" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>
+            <p style="font-size:12px;color:var(--text-muted);margin:18px 0 10px">Background effect</p>
+            <div id="fx-modes" style="display:flex;gap:8px;flex-wrap:wrap"></div>
           </div>
         </div>
 
@@ -4920,45 +5045,62 @@ async function generateReport() {
 
 // ──── Theme Presets ────
 const themePresets = {
-  graphite:{name:'Graphite', bg:'#151515', secondary:'#1b1b1b', accent:'#89CFF0', accentLight:'#b8e0f5', text:'#E0E0E0'},
-  dark:   {name:'Phantom', bg:'#07030f', secondary:'#0d0618', accent:'#a855f7', accentLight:'#d8b4fe', text:'#f0edff'},
-  abyss:  {name:'Abyss',   bg:'#020617', secondary:'#0a0f1e', accent:'#38bdf8', accentLight:'#7dd3fc', text:'#e8f4ff'},
-  neon:   {name:'Neon',    bg:'#030712', secondary:'#0b1020', accent:'#22d3ee', accentLight:'#67e8f9', text:'#e6fbff'},
-  blood:  {name:'Blood',   bg:'#0c0205', secondary:'#160608', accent:'#f43f5e', accentLight:'#fda4af', text:'#fff0f2'},
-  toxic:  {name:'Toxic',   bg:'#050a05', secondary:'#0b140b', accent:'#4ade80', accentLight:'#86efac', text:'#ecfdf0'},
-  gold:   {name:'Gold',    bg:'#0d0803', secondary:'#161006', accent:'#f59e0b', accentLight:'#fcd34d', text:'#fff8e8'},
-  sunset: {name:'Sunset',  bg:'#12060a', secondary:'#1c0a10', accent:'#fb923c', accentLight:'#fdba74', text:'#fff2ea'},
-  light:  {name:'Light',   bg:'#f0f2f5', secondary:'#ffffff', accent:'#7c3aed', accentLight:'#6d28d9', text:'#1f2937'},
+  matrix: {name:'Phantom Matrix', bg:'#020805', secondary:'#04120b', card:'#06180e', input:'#04120a', hover:'#0a2115', border:'#0e3b20', borderLight:'#175a31', accent:'#00ff88', accentLight:'#7dffc0', accentDim:'rgba(0,255,136,0.12)', accentGlow:'rgba(0,255,136,0.35)', cyan:'#22d3ee', cyanLight:'#a5f3fc', cyanDim:'rgba(34,211,238,0.12)', cyanGlow:'rgba(34,211,238,0.25)', fuchsia:'#39ff14', fuchsiaDim:'rgba(57,255,20,0.12)', fuchsiaGlow:'rgba(57,255,20,0.25)', text:'#e6fff0', textSecondary:'#86b89d', textMuted:'#4c7a60', matrix:'#00ff88', matrixDim:'rgba(0,255,136,0.55)', matrixFade:'rgba(2,8,5,0.14)', grid:'rgba(0,255,136,0.05)', aurora1:'rgba(0,255,136,0.10)', aurora2:'rgba(34,211,238,0.08)', aurora3:'rgba(57,255,20,0.06)'},
+  phantom:{name:'Neon Void', bg:'#07030f', secondary:'#0d0618', card:'#120a24', input:'#0c0518', hover:'#1a0f30', border:'#2a1a4a', borderLight:'#3d2a68', accent:'#a855f7', accentLight:'#d8b4fe', accentDim:'rgba(168,85,247,0.14)', accentGlow:'rgba(168,85,247,0.35)', cyan:'#22d3ee', cyanLight:'#a5f3fc', cyanDim:'rgba(34,211,238,0.12)', cyanGlow:'rgba(34,211,238,0.25)', fuchsia:'#e879f9', fuchsiaDim:'rgba(232,121,249,0.12)', fuchsiaGlow:'rgba(232,121,249,0.25)', text:'#f0edff', textSecondary:'#9a8fc4', textMuted:'#6b5d99', matrix:'#a855f7', matrixDim:'rgba(168,85,247,0.55)', matrixFade:'rgba(7,3,15,0.14)', grid:'rgba(168,85,247,0.06)', aurora1:'rgba(168,85,247,0.12)', aurora2:'rgba(34,211,238,0.09)', aurora3:'rgba(232,121,249,0.08)'},
+  neon:   {name:'Neon', bg:'#030712', secondary:'#0b1020', card:'#0d1428', input:'#070c1a', hover:'#141c36', border:'#152348', borderLight:'#213463', accent:'#22d3ee', accentLight:'#67e8f9', accentDim:'rgba(34,211,238,0.12)', accentGlow:'rgba(34,211,238,0.35)', cyan:'#a855f7', cyanLight:'#d8b4fe', cyanDim:'rgba(168,85,247,0.12)', cyanGlow:'rgba(168,85,247,0.25)', fuchsia:'#38bdf8', fuchsiaDim:'rgba(56,189,248,0.12)', fuchsiaGlow:'rgba(56,189,248,0.25)', text:'#e6fbff', textSecondary:'#86b6c9', textMuted:'#4c7890', matrix:'#22d3ee', matrixDim:'rgba(34,211,238,0.55)', matrixFade:'rgba(3,7,18,0.14)', grid:'rgba(34,211,238,0.05)', aurora1:'rgba(34,211,238,0.10)', aurora2:'rgba(168,85,247,0.09)', aurora3:'rgba(56,189,248,0.07)'},
+  abyss:  {name:'Abyss', bg:'#020617', secondary:'#0a0f1e', card:'#0c1324', input:'#060c19', hover:'#111a33', border:'#142445', borderLight:'#1f3766', accent:'#38bdf8', accentLight:'#7dd3fc', accentDim:'rgba(56,189,248,0.12)', accentGlow:'rgba(56,189,248,0.35)', cyan:'#818cf8', cyanLight:'#a5b4fc', cyanDim:'rgba(129,140,248,0.12)', cyanGlow:'rgba(129,140,248,0.25)', fuchsia:'#22d3ee', fuchsiaDim:'rgba(34,211,238,0.12)', fuchsiaGlow:'rgba(34,211,238,0.25)', text:'#e8f4ff', textSecondary:'#8fb3d1', textMuted:'#537792', matrix:'#38bdf8', matrixDim:'rgba(56,189,248,0.55)', matrixFade:'rgba(2,6,23,0.14)', grid:'rgba(56,189,248,0.05)', aurora1:'rgba(56,189,248,0.10)', aurora2:'rgba(129,140,248,0.09)', aurora3:'rgba(34,211,238,0.07)'},
+  blood:  {name:'Blood', bg:'#0c0205', secondary:'#160608', card:'#1d090d', input:'#120406', hover:'#2a0d13', border:'#4a1520', borderLight:'#6b1f2e', accent:'#f43f5e', accentLight:'#fda4af', accentDim:'rgba(244,63,94,0.12)', accentGlow:'rgba(244,63,94,0.35)', cyan:'#fb7185', cyanLight:'#fecdd3', cyanDim:'rgba(251,113,133,0.12)', cyanGlow:'rgba(251,113,133,0.25)', fuchsia:'#ef4444', fuchsiaDim:'rgba(239,68,68,0.12)', fuchsiaGlow:'rgba(239,68,68,0.25)', text:'#fff0f2', textSecondary:'#c99aa3', textMuted:'#8f5b66', matrix:'#f43f5e', matrixDim:'rgba(244,63,94,0.55)', matrixFade:'rgba(12,2,5,0.14)', grid:'rgba(244,63,94,0.05)', aurora1:'rgba(244,63,94,0.10)', aurora2:'rgba(239,68,68,0.08)', aurora3:'rgba(251,113,133,0.07)'},
+  toxic:  {name:'Toxic', bg:'#050a05', secondary:'#0b140b', card:'#0f1f0f', input:'#0a130a', hover:'#152b15', border:'#1f4222', borderLight:'#2f6333', accent:'#4ade80', accentLight:'#86efac', accentDim:'rgba(74,222,128,0.12)', accentGlow:'rgba(74,222,128,0.35)', cyan:'#a3e635', cyanLight:'#d9f99d', cyanDim:'rgba(163,230,53,0.12)', cyanGlow:'rgba(163,230,53,0.25)', fuchsia:'#22d3ee', fuchsiaDim:'rgba(34,211,238,0.12)', fuchsiaGlow:'rgba(34,211,238,0.25)', text:'#ecfdf0', textSecondary:'#91c9a0', textMuted:'#558466', matrix:'#4ade80', matrixDim:'rgba(74,222,128,0.55)', matrixFade:'rgba(5,10,5,0.14)', grid:'rgba(74,222,128,0.05)', aurora1:'rgba(74,222,128,0.10)', aurora2:'rgba(163,230,53,0.08)', aurora3:'rgba(34,211,238,0.06)'},
+  gold:   {name:'Gold', bg:'#0d0803', secondary:'#161006', card:'#1f1508', input:'#130d05', hover:'#2b1e0b', border:'#4d3510', borderLight:'#705018', accent:'#f59e0b', accentLight:'#fcd34d', accentDim:'rgba(245,158,11,0.12)', accentGlow:'rgba(245,158,11,0.35)', cyan:'#fbbf24', cyanLight:'#fde68a', cyanDim:'rgba(251,191,36,0.12)', cyanGlow:'rgba(251,191,36,0.25)', fuchsia:'#fb923c', fuchsiaDim:'rgba(251,146,60,0.12)', fuchsiaGlow:'rgba(251,146,60,0.25)', text:'#fff8e8', textSecondary:'#cdb283', textMuted:'#94794c', matrix:'#f59e0b', matrixDim:'rgba(245,158,11,0.55)', matrixFade:'rgba(13,8,3,0.14)', grid:'rgba(245,158,11,0.05)', aurora1:'rgba(245,158,11,0.10)', aurora2:'rgba(251,146,60,0.08)', aurora3:'rgba(251,191,36,0.07)'},
+  amber:  {name:'Amber', bg:'#0f0804', secondary:'#1a0f06', card:'#24150a', input:'#170d05', hover:'#32200e', border:'#5a3812', borderLight:'#7d4f1a', accent:'#fb923c', accentLight:'#fdba74', accentDim:'rgba(251,146,60,0.12)', accentGlow:'rgba(251,146,60,0.35)', cyan:'#fbbf24', cyanLight:'#fde68a', cyanDim:'rgba(251,191,36,0.12)', cyanGlow:'rgba(251,191,36,0.25)', fuchsia:'#f97316', fuchsiaDim:'rgba(249,115,22,0.12)', fuchsiaGlow:'rgba(249,115,22,0.25)', text:'#fff4ea', textSecondary:'#d1b08f', textMuted:'#967858', matrix:'#fb923c', matrixDim:'rgba(251,146,60,0.55)', matrixFade:'rgba(15,8,4,0.14)', grid:'rgba(251,146,60,0.05)', aurora1:'rgba(251,146,60,0.10)', aurora2:'rgba(251,191,36,0.08)', aurora3:'rgba(249,115,22,0.07)'},
+  sunset: {name:'Sunset', bg:'#12060a', secondary:'#1c0a10', card:'#281018', input:'#1a0a0f', hover:'#371621', border:'#5e2233', borderLight:'#84304a', accent:'#fb923c', accentLight:'#fdba74', accentDim:'rgba(251,146,60,0.12)', accentGlow:'rgba(251,146,60,0.35)', cyan:'#f43f5e', cyanLight:'#fda4af', cyanDim:'rgba(244,63,94,0.12)', cyanGlow:'rgba(244,63,94,0.25)', fuchsia:'#e879f9', fuchsiaDim:'rgba(232,121,249,0.12)', fuchsiaGlow:'rgba(232,121,249,0.25)', text:'#fff2ea', textSecondary:'#d1a799', textMuted:'#966f64', matrix:'#fb923c', matrixDim:'rgba(251,146,60,0.55)', matrixFade:'rgba(18,6,10,0.14)', grid:'rgba(251,146,60,0.05)', aurora1:'rgba(251,146,60,0.10)', aurora2:'rgba(244,63,94,0.08)', aurora3:'rgba(232,121,249,0.07)'},
+  light:  {name:'Light', bg:'#f0f2f5', secondary:'#ffffff', accent:'#7c3aed', accentLight:'#6d28d9', text:'#1f2937'},
 };
+const themeAliases = {dark:'phantom', graphite:'phantom', ice:'abyss'};
 
 function applyThemePreset(preset) {
-  const t = themePresets[preset];
-  if (!t) return;
+  preset = themeAliases[preset] || preset;
+  const t = themePresets[preset] || themePresets.matrix;
+  if (!themePresets[preset]) preset = 'matrix';
   const root = document.documentElement;
-  if (preset === 'light') { root.setAttribute('data-theme','light'); }
-  else {
-    root.setAttribute('data-theme','dark');
-    root.style.setProperty('--bg-primary', t.bg);
-    root.style.setProperty('--bg-secondary', t.secondary);
-    root.style.setProperty('--accent', t.accent);
-    root.style.setProperty('--accent-light', t.accentLight);
-    root.style.setProperty('--accent-glow', t.accent.replace(')',',0.15)').replace('rgb','rgba'));
-    root.style.setProperty('--text-primary', t.text);
+  root.removeAttribute('style');
+  if (preset === 'light') {
+    root.setAttribute('data-theme', 'light');
+  } else {
+    root.setAttribute('data-theme', 'dark');
+    const vars = {
+      '--bg-primary': t.bg, '--bg-secondary': t.secondary, '--bg-card': t.card,
+      '--bg-input': t.input, '--bg-hover': t.hover, '--border': t.border, '--border-light': t.borderLight,
+      '--violet': t.accent, '--violet-light': t.accentLight, '--violet-dim': t.accentDim, '--violet-glow': t.accentGlow,
+      '--accent': t.accent, '--accent-light': t.accentLight, '--accent-glow': t.accentDim,
+      '--cyan': t.cyan, '--cyan-light': t.cyanLight, '--cyan-dim': t.cyanDim, '--cyan-glow': t.cyanGlow,
+      '--green': t.cyan, '--green-dim': t.cyanDim, '--blue': t.cyan, '--blue-dim': t.cyanDim,
+      '--fuchsia': t.fuchsia, '--fuchsia-dim': t.fuchsiaDim, '--fuchsia-glow': t.fuchsiaGlow,
+      '--yellow': t.fuchsia, '--yellow-dim': t.fuchsiaDim, '--purple': t.accentLight,
+      '--text-primary': t.text, '--text-secondary': t.textSecondary, '--text-muted': t.textMuted,
+      '--matrix-color': t.matrix, '--matrix-dim': t.matrixDim, '--matrix-fade': t.matrixFade,
+      '--fx-grid-line': t.grid, '--fx-aurora-1': t.aurora1, '--fx-aurora-2': t.aurora2, '--fx-aurora-3': t.aurora3,
+    };
+    for (const k in vars) { if (vars[k]) root.style.setProperty(k, vars[k]); }
   }
+  root.setAttribute('data-preset', preset);
   localStorage.setItem('phantom-theme-preset', preset);
-  document.getElementById('theme-btn').firstChild.textContent = preset === 'light' ? '☀️' : '🌙';
+  const tb = document.getElementById('theme-btn');
+  if (tb && tb.firstChild) tb.firstChild.textContent = preset === 'light' ? '☀️' : '🌙';
   renderThemeSwatches();
+  if (typeof fxRefresh === 'function') fxRefresh();
 }
 
 function renderThemeSwatches() {
   const el = document.getElementById('theme-swatches');
   if (!el) return;
-  const active = localStorage.getItem('phantom-theme-preset') || 'graphite';
+  const active = localStorage.getItem('phantom-theme-preset') || 'matrix';
   let html = '';
   for (const [id, t] of Object.entries(themePresets)) {
+    const grad = id === 'light' ? 'linear-gradient(135deg,#7c3aed,#22d3ee)' : 'linear-gradient(135deg,' + t.accent + ',' + (t.cyan || t.accentLight) + ')';
     html += '<button onclick="applyThemePreset(\''+id+'\')" style="display:flex;align-items:center;gap:10px;padding:10px;background:var(--bg-input);border:'+(active===id?'2px solid var(--accent)':'1px solid var(--border)')+';border-radius:10px;cursor:pointer;text-align:left">'
-      + '<span style="width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,'+t.accent+','+t.accentLight+');flex-shrink:0;box-shadow:0 0 12px '+t.accent+'55"></span>'
-      + '<span style="font-size:12px;font-weight:600;color:var(--text-primary)">'+t.name+'</span></button>';
+      + '<span style="width:26px;height:26px;border-radius:8px;background:'+grad+';flex-shrink:0;box-shadow:0 0 12px '+t.accent+'55"></span>'
+      + '<span style="font-size:12px;font-weight:600;color:var(--text-primary);font-family:\'JetBrains Mono\',Consolas,monospace">'+t.name+'</span></button>';
   }
   el.innerHTML = html;
 }
@@ -5318,8 +5460,96 @@ async function exportData() {
   } catch(e) { alert('Export failed: ' + e.message); }
 }
 
+// ──── Background FX (Matrix rain) ────
+const fxState = {
+  mode: localStorage.getItem('phantom-fx') || 'matrix',
+  raf: 0, last: 0, cols: 0, drops: [], fs: 14,
+  glyphs: 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF<>{}[]/\\$#%&*+='
+};
+const fxReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function fxIsLight() { return document.documentElement.getAttribute('data-theme') === 'light'; }
+function fxActive() { return fxState.mode === 'matrix' && !fxIsLight() && !fxReduced; }
+function fxCssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function fxResize() {
+  const c = document.getElementById('fx-matrix');
+  if (!c) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.width = Math.floor(window.innerWidth * dpr);
+  c.height = Math.floor(window.innerHeight * dpr);
+  c.style.width = window.innerWidth + 'px';
+  c.style.height = window.innerHeight + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fxState.fs = window.innerWidth < 700 ? 12 : 14;
+  fxState.cols = Math.ceil(window.innerWidth / fxState.fs);
+  fxState.drops = Array.from({ length: fxState.cols }, () => Math.random() * -80);
+}
+function fxDraw(ts) {
+  fxState.raf = 0;
+  const c = document.getElementById('fx-matrix');
+  if (!c || !fxActive()) return;
+  const ctx = c.getContext('2d');
+  if (ts - fxState.last >= 55) {
+    fxState.last = ts;
+    const w = window.innerWidth, h = window.innerHeight, fs = fxState.fs;
+    ctx.fillStyle = fxCssVar('--matrix-fade', 'rgba(2,8,5,0.14)');
+    ctx.fillRect(0, 0, w, h);
+    ctx.font = fs + 'px "JetBrains Mono", Consolas, ui-monospace, monospace';
+    const base = fxCssVar('--matrix-color', '#00ff88');
+    const dim = fxCssVar('--matrix-dim', 'rgba(0,255,136,0.55)');
+    for (let i = 0; i < fxState.cols; i++) {
+      const y = fxState.drops[i] * fs;
+      if (y > 0) {
+        const ch = fxState.glyphs[(Math.random() * fxState.glyphs.length) | 0];
+        ctx.fillStyle = Math.random() > 0.975 ? '#f2fff8' : (Math.random() > 0.45 ? base : dim);
+        ctx.fillText(ch, i * fs, y);
+      }
+      fxState.drops[i]++;
+      if (y > h && Math.random() > 0.975) fxState.drops[i] = Math.random() * -30;
+    }
+  }
+  fxState.raf = requestAnimationFrame(fxDraw);
+}
+function fxStop() {
+  if (fxState.raf) cancelAnimationFrame(fxState.raf);
+  fxState.raf = 0;
+  const c = document.getElementById('fx-matrix');
+  if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+}
+function fxStart() {
+  fxStop();
+  renderFxButtons();
+  if (!fxActive()) return;
+  fxResize();
+  fxState.last = 0;
+  fxState.raf = requestAnimationFrame(fxDraw);
+}
+function fxRefresh() { fxStart(); }
+function setFx(mode) {
+  fxState.mode = mode;
+  localStorage.setItem('phantom-fx', mode);
+  const btn = document.getElementById('fx-btn');
+  if (btn && btn.firstChild) btn.firstChild.textContent = mode === 'off' ? '🌑' : '🌌';
+  fxStart();
+}
+function cycleFx() { setFx(fxState.mode === 'matrix' ? 'off' : 'matrix'); }
+function renderFxButtons() {
+  const el = document.getElementById('fx-modes');
+  if (!el) return;
+  const modes = [['matrix', 'Matrix Rain'], ['off', 'Static Grid Only']];
+  el.innerHTML = modes.map(([id, label]) =>
+    '<button class="fx-mode-btn' + (fxState.mode === id ? ' active' : '') + '" onclick="setFx(\'' + id + '\')">' + label + '</button>'
+  ).join('');
+}
+window.addEventListener('resize', function() { if (fxState.raf) fxResize(); });
+document.addEventListener('visibilitychange', function() { if (document.hidden) fxStop(); else fxStart(); });
+setFx(fxState.mode);
+
 // ──── Theme Toggle ────
-const presetOrder = ['graphite','dark','abyss','neon','blood','toxic','gold','sunset','light'];
+const presetOrder = ['matrix','phantom','neon','abyss','blood','toxic','gold','amber','sunset','light'];
 let currentPresetIdx = 0;
 
 function toggleTheme() {
@@ -5328,7 +5558,8 @@ function toggleTheme() {
 }
 // Load saved theme
 (function() {
-  const saved = localStorage.getItem('phantom-theme-preset') || 'graphite';
+  const raw = localStorage.getItem('phantom-theme-preset') || 'matrix';
+  const saved = themeAliases[raw] || raw;
   const idx = presetOrder.indexOf(saved);
   if (idx >= 0) currentPresetIdx = idx;
   applyThemePreset(saved);

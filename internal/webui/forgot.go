@@ -76,35 +76,22 @@ func requestBaseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-const forgotPageHTML = `<!DOCTYPE html><html><head>
+const forgotPageHTML = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — Forgot Password</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
-.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
-h1{font-size:24px;font-weight:800;margin-bottom:6px}
-.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
-.btn:hover{filter:brightness(1.12)}
-.msg{display:none;background:rgba(52,211,153,0.12);color:#34d399;border:1px solid rgba(52,211,153,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
-.err{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
-.back{display:block;text-align:center;margin-top:20px;font-size:12px;color:#8b96b5;text-decoration:none}
-.back:hover{color:#c4b5fd}
-</style></head><body>
-<div class="bg"></div>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
 <div class="card">
-<h1>Forgot Password</h1>
-<div class="sub">Enter your email address or username to request a reset link.</div>
-<div class="msg" id="msg"></div>
-<div class="err" id="err"></div>
-<div class="field"><label>Email or Username</label><input id="identifier" autofocus required></div>
-<button class="btn" onclick="doForgot()">Request Reset</button>
-<a class="back" href="/login">Back to sign in</a>
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">password reset — request link</span><span>recovery</span></div>
+  <div class="inner">
+    <h1>Forgot Password</h1>
+    <div class="sub">// enter your email address or username to request a reset link</div>
+    <div class="msg" id="msg"></div>
+    <div class="err" id="err"></div>
+    <div class="field"><label>Email or Username</label><input id="identifier" autofocus required placeholder="operator or operator@example.com"></div>
+    <button class="btn" onclick="doForgot()">Request Reset</button>
+    <a class="back" href="/login">← back to sign in</a>
+  </div>
 </div>
 <script>
 async function doForgot(){
@@ -120,33 +107,24 @@ async function doForgot(){
   msg.style.display = 'block';
 }
 </script>
+` + authFXScript + `
 </body></html>`
 
-const resetPageHTML = `<!DOCTYPE html><html><head>
+const resetPageHTML = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — Reset Password</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
-.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 600px at 85% -10%,rgba(139,92,246,0.22),transparent 60%),radial-gradient(700px 500px at -10% 30%,rgba(34,211,238,0.14),transparent 55%),#05070f}
-.card{width:100%;max-width:440px;border-radius:20px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px}
-h1{font-size:24px;font-weight:800;margin-bottom:6px}
-.sub{color:#8b96b5;font-size:13px;margin-bottom:24px}
-.field{margin-bottom:16px}
-.field label{display:block;font-size:11px;color:#8b96b5;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
-.field input{width:100%;padding:12px 14px;background:#0a101f;border:1px solid #273154;border-radius:10px;color:#eef1f8;font-size:14px;outline:none;box-sizing:border-box}
-.field input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,0.18)}
-.btn{width:100%;padding:12px;background:linear-gradient(135deg,#8b5cf6,#e879f9 55%,#22d3ee);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
-.btn:hover{filter:brightness(1.12)}
-.err{display:none;background:rgba(244,63,94,0.12);color:#f43f5e;border:1px solid rgba(244,63,94,0.3);padding:11px;border-radius:10px;margin-bottom:16px;font-size:13px}
-</style></head><body>
-<div class="bg"></div>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
 <div class="card">
-<h1>Reset Password</h1>
-<div class="sub">Set a new password for your account.</div>
-<div class="err" id="err"></div>
-<div class="field"><label>New Password</label><input id="password" type="password" required></div>
-<div class="field"><label>Confirm Password</label><input id="confirm" type="password" required></div>
-<button class="btn" onclick="doReset()">Reset Password</button>
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">password reset — new credentials</span><span>recovery</span></div>
+  <div class="inner">
+    <h1>Reset Password</h1>
+    <div class="sub">// set a new password for your account</div>
+    <div class="err" id="err"></div>
+    <div class="field"><label>New Password</label><input id="password" type="password" required placeholder="••••••••"></div>
+    <div class="field"><label>Confirm Password</label><input id="confirm" type="password" required placeholder="••••••••"></div>
+    <button class="btn" onclick="doReset()">Reset Password</button>
+  </div>
 </div>
 <script>
 async function doReset(){
@@ -162,22 +140,21 @@ async function doReset(){
   window.location.href = '/login';
 }
 </script>
+` + authFXScript + `
 </body></html>`
 
-const resetInvalidHTML = `<!DOCTYPE html><html><head>
+const resetInvalidHTML = `<!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phantom C2 — Reset Link Invalid</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05070f;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;color:#eef1f8;padding:20px}
-.card{width:100%;max-width:440px;border-radius:20px;box-shadow:0 24px 80px rgba(0,0,0,0.6);border:1px solid #1c2440;background:rgba(14,20,36,0.92);padding:40px;text-align:center}
-h1{font-size:22px;font-weight:800;margin-bottom:12px}
-p{color:#8b96b5;font-size:13px;line-height:1.6;margin-bottom:20px}
-a{color:#8b5cf6;font-size:13px;text-decoration:none}
-a:hover{color:#c4b5fd}
-</style></head><body>
-<div class="card">
-<h1>Invalid or Expired Link</h1>
-<p>This password reset link is invalid or has expired. Please request a new one.</p>
-<a href="/forgot">Request a new reset link</a>
+<style>` + authPageCSS + `</style></head><body>
+` + authFXHTML + `
+<div class="card center">
+  <div class="termbar"><span class="dots"><span></span><span></span><span></span></span><span class="path">reset link — invalid</span><span>recovery</span></div>
+  <div class="inner">
+    <h1>Invalid or Expired Link</h1>
+    <p class="note" style="margin-bottom:20px">This password reset link is invalid or has expired. Please request a new one.</p>
+    <a href="/forgot" style="font-family:var(--mono);font-size:13px">→ request a new reset link</a>
+  </div>
 </div>
+` + authFXScript + `
 </body></html>`
