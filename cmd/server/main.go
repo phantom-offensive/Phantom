@@ -1,10 +1,16 @@
 package main
 
 import (
-	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/pem"
 	"flag"
 	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -15,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/phantom-c2/phantom/internal/cli"
 	phcrypto "github.com/phantom-c2/phantom/internal/crypto"
 	"github.com/phantom-c2/phantom/internal/server"
 	"github.com/phantom-c2/phantom/internal/webui"
@@ -40,124 +45,86 @@ const phantomVersion = "1.0.2"
 
 func main() {
 	configPath := flag.String("config", "configs/server.yaml", "Path to server configuration file")
-	mode := flag.String("mode", "", "Interface mode: cli, web, or both (default: asks on startup)")
+	mode := flag.String("mode", "web", "Interface mode (Web UI only; cli/both are accepted for compatibility and fall back to web)")
 	webAddr := flag.String("web-addr", "127.0.0.1:3000", "Web UI bind address")
 	webTLSCert := flag.String("web-tls-cert", "", "TLS certificate file for the Web UI (enables HTTPS)")
 	webTLSKey := flag.String("web-tls-key", "", "TLS private key file for the Web UI")
-	headless := flag.Bool("headless", false, "Skip operator login (for non-interactive/background starts)")
+	webTLSSelfSigned := flag.Bool("web-tls-selfsigned", false, "Serve the Web UI over HTTPS with an auto-generated self-signed certificate")
+	headless := flag.Bool("headless", false, "Compatibility flag; startup is always non-interactive")
 	runDoctor := flag.Bool("doctor", false, "Run diagnostics and troubleshooting checks")
 	showVersion := flag.Bool("version", false, "Show version and exit")
 	flag.Parse()
+	_ = *headless
 
-	webScheme := "http"
-	if *webTLSCert != "" && *webTLSKey != "" {
-		webScheme = "https"
-	}
-
-	// Version flag
 	if *showVersion {
 		fmt.Printf("Phantom C2 v%s (%s/%s, %s)\n", phantomVersion, runtime.GOOS, runtime.GOARCH, runtime.Version())
 		return
 	}
 
-	// Print banner
-	cli.PrintBanner(phantomVersion)
-
-	// Doctor flag — run diagnostics without starting server
 	if *runDoctor {
-		cli.RunDiagnostics(nil)
+		runDoctorChecks(*configPath)
 		return
 	}
 
-	// ── Authentication ──
-	auth := server.NewAuthManager()
-	if *headless {
-		cli.Info("Headless mode — skipping operator login")
-		if !auth.IsSetup() {
-			auth.Setup("operator", "phantom")
-			cli.Info("Default operator account created (operator/phantom)")
-		} else {
-			_ = auth.LoadCredentials()
-		}
-	} else if !auth.IsSetup() {
-		// First run — create credentials
-		fmt.Println()
-		fmt.Printf("  %s%sFirst-Time Setup — Create Operator Account%s\n", cli.ColorBold, cli.ColorPurple, cli.ColorReset)
-		fmt.Printf("  %s─────────────────────────────────────────────%s\n", cli.ColorDim, cli.ColorReset)
-		fmt.Println()
+	fmt.Printf("\n  Phantom C2 v%s — Web UI\n\n", phantomVersion)
 
-		fmt.Printf("  %sUsername:%s ", cli.ColorCyan, cli.ColorReset)
-		username := cli.ReadLine()
-		password := cli.ReadPassword(fmt.Sprintf("  %sPassword:%s ", cli.ColorCyan, cli.ColorReset))
-		confirm := cli.ReadPassword(fmt.Sprintf("  %sConfirm:%s  ", cli.ColorCyan, cli.ColorReset))
-
-		if password != confirm {
-			cli.Error("Passwords do not match")
-			os.Exit(1)
-		}
-		if len(password) < 6 {
-			cli.Error("Password must be at least 6 characters")
-			os.Exit(1)
-		}
-		if username == "" {
-			username = "operator"
-		}
-
-		if err := auth.Setup(username, password); err != nil {
-			cli.Error("Failed to create credentials: %v", err)
-			os.Exit(1)
-		}
-		cli.Success("Operator account created: %s", username)
-		fmt.Println()
-	} else {
-		// Login required
-		if err := auth.LoadCredentials(); err != nil {
-			cli.Error("Failed to load credentials: %v", err)
-			os.Exit(1)
-		}
-
-		fmt.Println()
-		fmt.Printf("  %s%sOperator Login%s\n", cli.ColorBold, cli.ColorPurple, cli.ColorReset)
-		fmt.Printf("  %s─────────────────────%s\n", cli.ColorDim, cli.ColorReset)
-
-		fmt.Printf("  %sUsername:%s ", cli.ColorCyan, cli.ColorReset)
-		username := cli.ReadLine()
-		password := cli.ReadPassword(fmt.Sprintf("  %sPassword:%s ", cli.ColorCyan, cli.ColorReset))
-
-		_, err := auth.Authenticate(username, password)
-		if err != nil {
-			cli.Error("Authentication failed")
-			os.Exit(1)
-		}
-		cli.Success("Authenticated as %s", username)
-		fmt.Println()
+	if (*webTLSCert == "") != (*webTLSKey == "") {
+		fmt.Fprintln(os.Stderr, "[-] --web-tls-cert and --web-tls-key must be provided together")
+		os.Exit(1)
+	}
+	if *webTLSSelfSigned && (*webTLSCert != "" || *webTLSKey != "") {
+		fmt.Fprintln(os.Stderr, "[-] use either --web-tls-selfsigned or --web-tls-cert/--web-tls-key")
+		os.Exit(1)
 	}
 
-	// Small delay to let terminal settle after password prompts
-	time.Sleep(100 * time.Millisecond)
+	tlsCert, tlsKey := *webTLSCert, *webTLSKey
+	if *webTLSSelfSigned {
+		certFile, keyFile, dir, err := generateSelfSignedCert(*webAddr)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[-] failed to generate self-signed certificate: %v\n", err)
+			os.Exit(1)
+		}
+		tlsCert, tlsKey = certFile, keyFile
+		defer os.RemoveAll(dir)
+		fmt.Println("[*] Generated self-signed TLS certificate for the Web UI")
+	}
+
+	webScheme := "http"
+	if tlsCert != "" && tlsKey != "" {
+		webScheme = "https"
+	}
+
+	selectedMode := strings.ToLower(strings.TrimSpace(*mode))
+	switch selectedMode {
+	case "", "web", "2":
+	case "cli", "1", "both", "3":
+		fmt.Println("[!] CLI mode has been removed — Phantom is Web UI only; starting the Web UI")
+	default:
+		fmt.Fprintf(os.Stderr, "[-] Unknown mode: %s (Web UI is the only interface)\n", *mode)
+		os.Exit(1)
+	}
 
 	// Load configuration
-	cli.Info("Loading configuration from %s", *configPath)
+	fmt.Printf("[*] Loading configuration from %s\n", *configPath)
 	cfg, err := server.LoadConfig(*configPath)
 	if err != nil {
-		cli.Error("Failed to load config: %v", err)
-		fmt.Println()
-		cli.Info("Run 'make keygen' first to generate RSA keys")
+		fmt.Fprintf(os.Stderr, "[-] Failed to load config: %v\n", err)
+		fmt.Println("    Run 'make keygen' first to generate RSA keys")
 		os.Exit(1)
 	}
 
 	// Initialize server
-	cli.Info("Initializing server...")
+	fmt.Println("[*] Initializing server...")
 	srv, err := server.New(cfg)
 	if err != nil {
-		cli.Error("Failed to initialize server: %v", err)
+		fmt.Fprintf(os.Stderr, "[-] Failed to initialize server: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Setup listeners from config
-	cli.Info("Setting up listeners...")
+	fmt.Println("[*] Setting up listeners...")
 	if err := srv.SetupListeners(); err != nil {
-		cli.Error("Failed to setup listeners: %v", err)
+		fmt.Fprintf(os.Stderr, "[-] Failed to setup listeners: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -165,9 +132,9 @@ func main() {
 	for _, lc := range cfg.Listeners {
 		if lc.Type == "http" {
 			if err := srv.StartListener(lc.Name); err != nil {
-				cli.Warn("Could not auto-start listener %s: %v", lc.Name, err)
+				fmt.Printf("[!] Could not auto-start listener %s: %v\n", lc.Name, err)
 			} else {
-				cli.Success("Listener '%s' started on %s (%s)", lc.Name, lc.Bind, lc.Type)
+				fmt.Printf("[+] Listener '%s' started on %s (%s)\n", lc.Name, lc.Bind, lc.Type)
 			}
 		}
 	}
@@ -213,7 +180,6 @@ func main() {
 			break
 		}
 	}
-	cli.Info("Agent callback URL: %s", agentCallbackURL)
 
 	// Get RSA public key for embedding
 	module := "github.com/phantom-c2/phantom/internal/implant"
@@ -232,127 +198,160 @@ func main() {
 	} {
 		agentPath := agentDir + "/" + target.suffix
 		if _, err := os.Stat(agentPath); err != nil {
-			cli.Info("Auto-building %s agent...", target.goos)
+			fmt.Printf("[*] Auto-building %s agent...\n", target.goos)
 			buildCmd := exec.Command("go", "build", "-ldflags", ldflags, "-o", agentPath, "./cmd/agent")
 			buildCmd.Dir = findProjectRoot()
 			buildCmd.Env = append(os.Environ(), "GOOS="+target.goos, "GOARCH=amd64", "CGO_ENABLED=0")
 			if out, err := buildCmd.CombinedOutput(); err != nil {
-				cli.Warn("Auto-build %s failed: %s", target.goos, strings.TrimSpace(string(out)))
+				fmt.Printf("[!] Auto-build %s failed: %s\n", target.goos, strings.TrimSpace(string(out)))
 			} else {
-				cli.Success("Auto-built %s agent: %s", target.goos, agentPath)
+				fmt.Printf("[+] Auto-built %s agent: %s\n", target.goos, agentPath)
 			}
 		}
 	}
 
-	cli.Success("Phantom C2 server ready")
-
-	// Determine interface mode
-	selectedMode := *mode
-	if selectedMode == "" {
-		selectedMode = promptMode()
+	// Start Web UI
+	fmt.Printf("[+] Agent callback URL: %s\n", agentCallbackURL)
+	ui := webui.New(srv, *webAddr)
+	if webScheme == "https" {
+		ui.SetTLS(tlsCert, tlsKey)
 	}
-
-	switch selectedMode {
-	case "cli", "1":
-		cli.Info("Starting CLI interface...")
-		cli.Info("Type 'help' for available commands")
-		cli.Info("Tip: type 'webui' to also start the Web UI")
-		fmt.Println()
-		shell := cli.NewShell(srv, auth.GetUsername())
-		shell.Run()
-
-	case "web", "2":
-		cli.Info("Starting Web UI only at %s://%s", webScheme, *webAddr)
-		cli.Info("Open this URL in your browser to manage Phantom")
-		cli.Info("Press Ctrl+C to stop")
-		fmt.Println()
-
-		ui := webui.New(srv, *webAddr)
-		if webScheme == "https" {
-			ui.SetTLS(*webTLSCert, *webTLSKey)
+	go func() {
+		if err := ui.Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "[-] Web UI error: %v\n", err)
+			os.Exit(1)
 		}
-		go func() {
-			if err := ui.Start(); err != nil {
-				cli.Error("Web UI error: %v", err)
-				os.Exit(1)
-			}
-		}()
+	}()
 
-		// Wait for Ctrl+C
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-		<-sig
-		fmt.Println()
-		cli.Info("Shutting down...")
-		srv.Shutdown()
+	fmt.Printf("[+] Web UI ready at %s://%s\n", webScheme, *webAddr)
+	fmt.Println("[*] Press Ctrl+C to stop")
 
-	case "both", "3":
-		cli.Info("Starting both CLI and Web UI")
-
-		// Start Web UI in background
-		ui := webui.New(srv, *webAddr)
-		if webScheme == "https" {
-			ui.SetTLS(*webTLSCert, *webTLSKey)
-		}
-		webReady := make(chan bool, 1)
-		go func() {
-			// Signal that we're about to start
-			webReady <- true
-			if err := ui.Start(); err != nil {
-				cli.Error("Web UI error: %v", err)
-			}
-		}()
-
-		// Wait for Web UI goroutine to start
-		<-webReady
-		time.Sleep(500 * time.Millisecond) // Give HTTP server time to bind
-
-		cli.Success("Web UI running at %s://%s", webScheme, *webAddr)
-		cli.Info("Open the URL above in your browser for the dashboard")
-		cli.Info("Type 'help' for available CLI commands")
-		fmt.Println()
-
-		// Start CLI in foreground
-		shell := cli.NewShell(srv, auth.GetUsername())
-		shell.Run()
-
-	default:
-		cli.Error("Unknown mode: %s (use: cli, web, both)", selectedMode)
-		os.Exit(1)
-	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	<-sig
+	fmt.Println("\n[*] Shutting down...")
+	srv.Shutdown()
 }
 
-// promptMode asks the user which interface they want to use.
-func promptMode() string {
-	fmt.Println()
-	fmt.Printf("  %s%sSelect Interface Mode:%s\n", cli.ColorBold, cli.ColorPurple, cli.ColorReset)
-	fmt.Printf("  %s─────────────────────────────────%s\n", cli.ColorDim, cli.ColorReset)
-	fmt.Printf("  %s[1]%s CLI          Command-line interface (terminal)\n", cli.ColorCyan, cli.ColorReset)
-	fmt.Printf("  %s[2]%s Web UI       Browser-based dashboard (http://localhost:3000)\n", cli.ColorCyan, cli.ColorReset)
-	fmt.Printf("  %s[3]%s Both         CLI + Web UI running together\n", cli.ColorCyan, cli.ColorReset)
-	fmt.Println()
-	fmt.Printf("  %sChoice [1/2/3]:%s ", cli.ColorPurple, cli.ColorReset)
+// generateSelfSignedCert creates a temporary self-signed certificate for the
+// Web UI bind address. Returns cert path, key path, and the temp directory.
+func generateSelfSignedCert(bindAddr string) (string, string, string, error) {
+	host, _, err := net.SplitHostPort(bindAddr)
+	if err != nil {
+		host = bindAddr
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
 
-	// Read from /dev/tty for reliable input
-	var choice string
-	tty, err := os.Open("/dev/tty")
-	if err == nil {
-		reader := bufio.NewReader(tty)
-		line, _ := reader.ReadString('\n')
-		choice = strings.TrimSpace(line)
-		tty.Close()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return "", "", "", err
+	}
+
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "Phantom C2 Web UI"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().AddDate(1, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+	} else if host != "localhost" {
+		tmpl.DNSNames = append(tmpl.DNSNames, host)
+	}
+	if hn, err := os.Hostname(); err == nil && hn != "" {
+		tmpl.DNSNames = append(tmpl.DNSNames, hn)
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		return "", "", "", err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	dir, err := os.MkdirTemp("", "phantom-webui-tls-*")
+	if err != nil {
+		return "", "", "", err
+	}
+	certFile := filepath.Join(dir, "webui.crt")
+	keyFile := filepath.Join(dir, "webui.key")
+
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(certFile, certPEM, 0600); err != nil {
+		os.RemoveAll(dir)
+		return "", "", "", err
+	}
+	if err := os.WriteFile(keyFile, keyPEM, 0600); err != nil {
+		os.RemoveAll(dir)
+		return "", "", "", err
+	}
+	return certFile, keyFile, dir, nil
+}
+
+// runDoctorChecks performs non-destructive configuration/environment checks.
+func runDoctorChecks(configPath string) {
+	fmt.Printf("\n  Phantom C2 — Diagnostics (v%s, %s/%s)\n\n", phantomVersion, runtime.GOOS, runtime.GOARCH)
+	failed := 0
+	report := func(ok bool, name, detail string) {
+		mark := "[+]"
+		if !ok {
+			mark = "[-]"
+			failed++
+		}
+		fmt.Printf("  %s %-22s %s\n", mark, name, detail)
+	}
+
+	cfg, err := server.LoadConfig(configPath)
+	if err != nil {
+		report(false, "Server config", fmt.Sprintf("%s — %v", configPath, err))
+		fmt.Printf("\n  %d check(s) failed\n", failed)
+		os.Exit(1)
+	}
+	report(true, "Server config", configPath)
+
+	for name, path := range map[string]string{
+		"RSA private key": cfg.Server.RSAPrivateKey,
+		"RSA public key":  cfg.Server.RSAPublicKey,
+	} {
+		if _, err := os.Stat(path); err == nil {
+			report(true, name, path)
+		} else {
+			report(false, name, path+" — NOT FOUND (run 'make keygen')")
+		}
+	}
+
+	if _, err := os.Stat(cfg.Server.Database); err == nil {
+		report(true, "Database", cfg.Server.Database)
 	} else {
-		fmt.Scanln(&choice)
+		report(true, "Database", cfg.Server.Database+" (will be created)")
 	}
 
-	switch choice {
-	case "1", "cli":
-		return "cli"
-	case "2", "web":
-		return "web"
-	case "3", "both":
-		return "both"
-	default:
-		return "cli" // Default to CLI
+	if _, err := os.Stat(filepath.Join("configs", "profiles", "default.yaml")); err == nil {
+		report(true, "Default profile", "configs/profiles/default.yaml")
+	} else {
+		report(false, "Default profile", "configs/profiles/default.yaml — NOT FOUND")
 	}
+
+	report(len(cfg.Listeners) > 0, "Listeners", fmt.Sprintf("%d configured", len(cfg.Listeners)))
+
+	if failed > 0 {
+		fmt.Printf("\n  %d check(s) failed\n", failed)
+		os.Exit(1)
+	}
+	fmt.Println("\n  All checks passed")
 }

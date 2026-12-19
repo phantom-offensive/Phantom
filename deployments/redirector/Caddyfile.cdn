@@ -20,6 +20,9 @@
 #
 # Update the CIDR lists below if the CDN publishes new ranges
 # (Cloudflare: https://www.cloudflare.com/ips-v4 and /ips-v6).
+#
+# Route paths match configs/profiles/default.yaml; for another profile run:
+#   python3 render_caddyfile.py ../../configs/profiles/<name>.yaml Caddyfile.cdn Caddyfile.cdn
 {
 	# caddy-ratelimit is not in Caddy's default directive order.
 	# Must run before the handle blocks or it never executes.

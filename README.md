@@ -73,10 +73,9 @@
 ## Features
 
 **Interface**
-- **Dual interface** — choose CLI, Web UI, or both on startup
-- **Operator authentication** — first-run setup + masked password login
+- **Web UI** — browser dashboard on localhost, optional HTTPS (custom cert/key or `--web-tls-selfsigned`)
+- **Operator authentication** — self-registration, password reset by email, optional TOTP 2FA
 - **Web UI dashboard** — 8 color themes (Phantom, Abyss, Neon, Blood, Toxic, Gold, Sunset, Light) with picker
-- **CLI shell** — styled prompt with session recording and real-time event notifications
 - **Keyboard shortcuts** — Alt+1-9 tab switching, `/` to focus terminal
 
 **Communications**
@@ -249,7 +248,7 @@ bash scripts/generate_certs.sh
 make server
 
 # Step 8: Start Phantom
-./build/phantom-server --config configs/server.yaml --mode both
+./build/phantom-server --config configs/server.yaml --mode web
 ```
 
 ### Windows
@@ -283,19 +282,19 @@ go run ./cmd/keygen -out configs/
 go build -ldflags "-s -w" -o build\phantom-server.exe ./cmd/server
 
 # Step 8: Start Phantom
-.\build\phantom-server.exe --config configs\server.yaml --mode both
+.\build\phantom-server.exe --config configs\server.yaml --mode web
 ```
 
 ### Quick Install (One-liner)
 
 **Linux:**
 ```bash
-git clone https://github.com/phantom-offensive/Phantom.git && cd Phantom && go mod tidy && go run ./cmd/keygen -out configs/ && make server && ./build/phantom-server --config configs/server.yaml --mode both
+git clone https://github.com/phantom-offensive/Phantom.git && cd Phantom && go mod tidy && go run ./cmd/keygen -out configs/ && make server && ./build/phantom-server --config configs/server.yaml --mode web
 ```
 
 **Windows (PowerShell):**
 ```powershell
-git clone https://github.com/phantom-offensive/Phantom.git; cd Phantom; go mod tidy; go run ./cmd/keygen -out configs/; go build -ldflags "-s -w" -o build\phantom-server.exe ./cmd/server; .\build\phantom-server.exe --config configs\server.yaml --mode both
+git clone https://github.com/phantom-offensive/Phantom.git; cd Phantom; go mod tidy; go run ./cmd/keygen -out configs/; go build -ldflags "-s -w" -o build\phantom-server.exe ./cmd/server; .\build\phantom-server.exe --config configs\server.yaml --mode web
 ```
 
 ### Docker (Recommended)
@@ -309,11 +308,8 @@ docker attach phantom-c2
 
 Exposes: HTTP (8080), HTTPS (443), DNS (53), Web UI (3000)
 
-On first launch the container drops into **First-Time Setup** to create an
-operator account (username + password, min 6 chars). If the screen looks blank
-after `docker attach`, press **Enter** once to redraw the prompt. Detach with
-`Ctrl-P Ctrl-Q` — do **not** press `Ctrl-C`, which stops the container. Or skip
-the CLI entirely and use the Web UI at http://localhost:3000.
+On first launch open the Web UI at http://localhost:3000 and create an operator
+account from the signup page (or use the link when no account exists yet).
 
 **Troubleshooting**
 
@@ -323,8 +319,7 @@ the CLI entirely and use the Web UI at http://localhost:3000.
 - `Could not resolve host: github.com` during build — Docker DNS is broken.
   Add `{"dns": ["8.8.8.8","1.1.1.1"]}` to `/etc/docker/daemon.json` and
   `sudo systemctl restart docker`.
-- `authentication failed` in the CLI — a partial operator account exists. Reset
-  it: `docker exec phantom-c2 rm -f /phantom/configs/.phantom_creds && docker restart phantom-c2`, then redo First-Time Setup.
+- `authentication failed` on the Web UI — reset the password from the forgot-password page (email reset) or remove the account from the database.
 
 ---
 
@@ -333,12 +328,15 @@ the CLI entirely and use the Web UI at http://localhost:3000.
 ### Starting the Server
 
 ```bash
-./build/phantom-server --config configs/server.yaml --mode both
+./build/phantom-server --config configs/server.yaml --mode web
 ```
 
-Modes: `--mode both` (CLI + Web UI, recommended), `--mode web` (Web UI only), or
-`--mode cli` (CLI only). Add `--headless` to skip the operator login prompt for
-background/daemon starts.
+Phantom is Web UI only. The Web UI listens on `127.0.0.1:3000` by default;
+change it with `--web-addr host:port`. Serve it over HTTPS with
+`--web-tls-cert cert.pem --web-tls-key key.pem`, or use
+`--web-tls-selfsigned` to generate a temporary self-signed certificate
+automatically. `--headless` and `--mode web` remain accepted for existing
+service scripts; `--doctor` runs configuration diagnostics.
 
 You will see:
 

@@ -7,7 +7,8 @@
 #       POST /api/v1/status   (check-in)
 #     Aux routes: staging (/api/v1/update), mobile endpoints, APK delivery,
 #     and the profile's decoy endpoints.
-#     If you switch profiles, update the paths below to match.
+#     For another profile, regenerate the path lines with:
+#       python3 render_caddyfile.py ../../configs/profiles/<name>.yaml Caddyfile Caddyfile
 #   - Beacon endpoints accept POST only.
 #   - Scanner / headless User-Agents and requests with no User-Agent are
 #     rejected at the edge with a plain 404.

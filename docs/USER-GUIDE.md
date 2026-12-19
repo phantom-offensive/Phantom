@@ -15,8 +15,7 @@ Phantom C2 has three components:
 | **PhantomImplant** | C | `phantom-offensive/PhantomImplant` | Evasive native Windows implant |
 
 The server exposes:
-- **Web UI** — `http://<host>:3000` (default login `admin` / `phantom`, changed in config).
-- **CLI** — interactive shell inside `phantom-server`.
+- **Web UI** — `http://127.0.0.1:3000` by default (operators create their own account via the signup page; HTTPS is available with `--web-tls-cert`/`--web-tls-key` or `--web-tls-selfsigned`).
 - **Listener(s)** — the agent callbacks (default HTTP `:8080`).
 
 ---
@@ -51,7 +50,7 @@ go run ./cmd/keygen -out configs/
 make server
 
 # 3. Run (headless, web UI + listeners auto-start)
-./build/phantom-server --config configs/server.yaml --headless --mode both
+./build/phantom-server --config configs/server.yaml --headless --mode web
 ```
 
 `configs/server.yaml` controls listeners, Web UI bind, and the staging token. A minimal HTTP listener:
@@ -66,7 +65,7 @@ listeners:
 
 Open the Web UI at `http://localhost:3000` and log in.
 
-> **Interactive CLI:** run `./build/phantom-server` without `--headless` to get the CLI login.
+> **HTTPS:** add `--web-tls-selfsigned` for a quick self-signed certificate, or `--web-tls-cert cert.pem --web-tls-key key.pem` for your own certificate.
 
 ---
 
@@ -294,7 +293,7 @@ Default `legit-image` is `C:\Windows\System32\RuntimeBroker.exe`.
 cd ~/phantom
 go run ./cmd/keygen -out configs/
 make server
-./build/phantom-server --config configs/server.yaml --headless --mode both
+./build/phantom-server --config configs/server.yaml --headless --mode web
 
 # Go agent payload
 make agent-windows LISTENER_URL=https://YOUR_C2:443 SLEEP=10 JITTER=20
