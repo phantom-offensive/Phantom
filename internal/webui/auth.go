@@ -276,17 +276,19 @@ func (wa *WebAuth) ChangePassword(username, currentPassword, newPassword string)
 	return wa.ResetPassword(username, newPassword)
 }
 
-func (wa *WebAuth) Authenticate(username, password string) (string, string, error) {
+func (wa *WebAuth) verifyPassword(username, password string) (*db.User, error) {
 	u, err := wa.db.GetUserByUsername(username)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	if u == nil || bcrypt.CompareHashAndPassword([]byte(u.PassHash), []byte(password+u.Salt)) != nil {
-		return "", "", errors.New("invalid credentials")
+		return nil, errors.New("invalid credentials")
 	}
+	return u, nil
+}
 
+func (wa *WebAuth) newSession(u *db.User) (string, string) {
 	_ = wa.db.TouchUserLogin(u.Username)
-
 	token := randomHex(32)
 	wa.mu.Lock()
 	wa.sessions[token] = &WebSession{
@@ -294,8 +296,30 @@ func (wa *WebAuth) Authenticate(username, password string) (string, string, erro
 		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(24 * time.Hour),
 	}
 	wa.mu.Unlock()
+	return token, u.Role
+}
 
-	return token, u.Role, nil
+func (wa *WebAuth) Authenticate(username, password string) (string, string, error) {
+	u, err := wa.verifyPassword(username, password)
+	if err != nil {
+		return "", "", err
+	}
+	token, role := wa.newSession(u)
+	return token, role, nil
+}
+
+// AuthenticateWithTOTP validates username/password and, when TOTP is enabled
+// for the account, a 6-digit TOTP code.
+func (wa *WebAuth) AuthenticateWithTOTP(username, password, totp string) (string, string, error) {
+	u, err := wa.verifyPassword(username, password)
+	if err != nil {
+		return "", "", err
+	}
+	if u.TOTPEnabled && !validateTOTP(u.TOTPSecret, totp) {
+		return "", "", errInvalidTOTP
+	}
+	token, role := wa.newSession(u)
+	return token, role, nil
 }
 
 func (wa *WebAuth) ValidateRequest(r *http.Request) *WebSession {
@@ -387,6 +411,7 @@ func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Totp     string `json:"totp"`
 	}
 
 	contentType := r.Header.Get("Content-Type")
@@ -395,6 +420,7 @@ func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.Username = r.FormValue("username")
 		req.Password = r.FormValue("password")
+		req.Totp = r.FormValue("totp")
 	}
 
 	req.Username = strings.TrimSpace(req.Username)
@@ -415,18 +441,26 @@ func (wa *WebAuth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, _, err := wa.Authenticate(req.Username, req.Password)
+	token, _, err := wa.AuthenticateWithTOTP(req.Username, req.Password, req.Totp)
 	if err != nil {
 		wa.loginGuard.Fail(req.Username, ip)
 		audit.Add(req.Username, "", "login failed", "ip="+ip)
+		msg := "invalid credentials"
+		if errors.Is(err, errInvalidTOTP) {
+			msg = "invalid 2FA code"
+		}
 		if contentType == "application/json" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{"error": "invalid credentials"})
+			json.NewEncoder(w).Encode(map[string]string{"error": msg})
 		} else {
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusUnauthorized)
-			fmt.Fprint(w, loginPageHTMLError)
+			if errors.Is(err, errInvalidTOTP) {
+				fmt.Fprint(w, loginErrorHTML("Invalid 2FA code"))
+			} else {
+				fmt.Fprint(w, loginPageHTMLError)
+			}
 		}
 		return
 	}
@@ -669,6 +703,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <form method="POST" action="/login">
 <div class="field"><label>Username</label><input type="text" name="username" autofocus required></div>
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
+<div class="field"><label>2FA Code (if enabled)</label><input type="text" name="totp" inputmode="numeric" autocomplete="one-time-code"></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
 <div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>
@@ -714,6 +749,7 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;bac
 <div class="error">Invalid username or password</div><form method="POST" action="/login">
 <div class="field"><label>Username</label><input type="text" name="username" autofocus required></div>
 <div class="field"><label>Password</label><input type="password" name="password" required></div>
+<div class="field"><label>2FA Code (if enabled)</label><input type="text" name="totp" inputmode="numeric" autocomplete="one-time-code"></div>
 <button type="submit" class="btn">Sign In</button>
 </form>
 <div class="foot">Phantom C2 Framework · <a href="/forgot" style="color:#8b5cf6">Forgot password?</a> · <a href="/signup" style="color:#8b5cf6">Create account</a></div>

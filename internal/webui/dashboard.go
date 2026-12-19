@@ -1688,6 +1688,26 @@ make debug      # console + test harness</pre>
           </div>
         </div>
 
+        <!-- Two-Factor Authentication -->
+        <div class="card">
+          <div class="card-header"><h3><span>🛡️</span> Two-Factor Authentication</h3></div>
+          <div class="card-body padded">
+            <div id="tfa-status" style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Loading…</div>
+            <div id="tfa-setup" style="display:none;margin-bottom:12px">
+              <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Add this secret to your authenticator app, then enter the 6-digit code:</p>
+              <code id="tfa-secret" style="display:block;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);font-size:12px;word-break:break-all;margin-bottom:8px;color:var(--text-primary)"></code>
+              <input id="tfa-code" placeholder="6-digit code" inputmode="numeric" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box;margin-bottom:8px">
+              <button class="qbtn" onclick="enable2FA()" style="font-size:12px">Verify &amp; Enable</button>
+            </div>
+            <div id="tfa-active" style="display:none;margin-bottom:12px">
+              <input id="tfa-disable-pw" type="password" placeholder="Current password" style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:12px;box-sizing:border-box;margin-bottom:8px">
+              <button class="qbtn" onclick="disable2FA()" style="font-size:12px;color:#f43f5e">Disable 2FA</button>
+            </div>
+            <button id="tfa-start-btn" class="qbtn" onclick="start2FA()" style="font-size:12px">Set up 2FA</button>
+            <div id="tfa-msg" style="margin-top:10px;font-size:12px"></div>
+          </div>
+        </div>
+
         <!-- Appearance -->
         <div class="card">
           <div class="card-header"><h3><span>🎨</span> Appearance</h3></div>
@@ -1885,7 +1905,7 @@ function nav(page) {
   const btn = event ? event.target.closest('.sidebar-btn') : null;
   if (btn) btn.classList.add('active');
   if (page === 'terminal') document.getElementById('term-input').focus();
-  if (page === 'settings') { loadWebhook(); renderThemeSwatches(); }
+  if (page === 'settings') { loadWebhook(); renderThemeSwatches(); load2FA(); }
   if (page === 'users') loadUsers();
 }
 
@@ -5412,6 +5432,57 @@ async function changeMyPassword() {
   st.textContent = data.error || 'Password updated';
   st.style.color = data.error ? '#f43f5e' : '#34d399';
   if (!data.error) { document.getElementById('pw-current').value = ''; document.getElementById('pw-new').value = ''; }
+}
+
+// ──── Two-Factor Authentication ────
+async function load2FA() {
+  const st = document.getElementById('tfa-status');
+  if (!st) return;
+  try {
+    const r = await fetch('/api/auth/2fa/status');
+    const d = await r.json();
+    const on = !!d.enabled;
+    st.textContent = on ? '2FA is enabled for your account.' : '2FA is not enabled.';
+    document.getElementById('tfa-setup').style.display = 'none';
+    document.getElementById('tfa-active').style.display = on ? 'block' : 'none';
+    document.getElementById('tfa-start-btn').style.display = on ? 'none' : '';
+  } catch(e) {}
+}
+
+function tfaMsg(msg, isErr) {
+  const el = document.getElementById('tfa-msg');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isErr ? '#f43f5e' : '#34d399';
+}
+
+async function start2FA() {
+  const resp = await fetch('/api/auth/2fa/setup', {method:'POST'});
+  const data = await resp.json();
+  if (data.error) { tfaMsg(data.error, true); return; }
+  document.getElementById('tfa-secret').textContent = data.secret;
+  document.getElementById('tfa-setup').style.display = 'block';
+  document.getElementById('tfa-code').value = '';
+  tfaMsg('Secret generated. Enter a code to enable.', false);
+}
+
+async function enable2FA() {
+  const code = document.getElementById('tfa-code').value.trim();
+  const resp = await fetch('/api/auth/2fa/enable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({code})});
+  const data = await resp.json();
+  if (data.error) { tfaMsg(data.error, true); return; }
+  tfaMsg('2FA enabled.', false);
+  load2FA();
+}
+
+async function disable2FA() {
+  const password = document.getElementById('tfa-disable-pw').value;
+  const resp = await fetch('/api/auth/2fa/disable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password})});
+  const data = await resp.json();
+  if (data.error) { tfaMsg(data.error, true); return; }
+  tfaMsg('2FA disabled.', false);
+  document.getElementById('tfa-disable-pw').value = '';
+  load2FA();
 }
 
 // ──── Init ────

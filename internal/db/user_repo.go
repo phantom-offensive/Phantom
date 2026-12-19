@@ -7,23 +7,29 @@ import (
 
 // User represents an operator account for the Web UI.
 type User struct {
-	ID        string
-	Username  string
-	PassHash  string
-	Salt      string
-	Role      string
-	Email     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	LastLogin *time.Time
+	ID          string
+	Username    string
+	PassHash    string
+	Salt        string
+	Role        string
+	Email       string
+	TOTPSecret  string
+	TOTPEnabled bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	LastLogin   *time.Time
 }
 
 // InsertUser adds a new operator account.
 func (db *Database) InsertUser(u *User) error {
+	totpEnabled := 0
+	if u.TOTPEnabled {
+		totpEnabled = 1
+	}
 	_, err := db.conn.Exec(`
-		INSERT INTO users (id, username, pass_hash, salt, role, email, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.PassHash, u.Salt, u.Role, u.Email, u.CreatedAt, u.UpdatedAt,
+		INSERT INTO users (id, username, pass_hash, salt, role, email, totp_secret, totp_enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.PassHash, u.Salt, u.Role, u.Email, u.TOTPSecret, totpEnabled, u.CreatedAt, u.UpdatedAt,
 	)
 	return err
 }
@@ -32,16 +38,18 @@ func (db *Database) InsertUser(u *User) error {
 func (db *Database) GetUserByUsername(username string) (*User, error) {
 	u := &User{}
 	var lastLogin sql.NullTime
+	var totpEnabled int
 	err := db.conn.QueryRow(`
-		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
+		SELECT id, username, pass_hash, salt, role, email, totp_secret, totp_enabled, created_at, updated_at, last_login
 		FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
+		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.TOTPSecret, &totpEnabled, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	u.TOTPEnabled = totpEnabled != 0
 	if lastLogin.Valid {
 		t := lastLogin.Time
 		u.LastLogin = &t
@@ -53,16 +61,18 @@ func (db *Database) GetUserByUsername(username string) (*User, error) {
 func (db *Database) GetUserByEmail(email string) (*User, error) {
 	u := &User{}
 	var lastLogin sql.NullTime
+	var totpEnabled int
 	err := db.conn.QueryRow(`
-		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
+		SELECT id, username, pass_hash, salt, role, email, totp_secret, totp_enabled, created_at, updated_at, last_login
 		FROM users WHERE email = ?`, email).
-		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
+		Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.TOTPSecret, &totpEnabled, &u.CreatedAt, &u.UpdatedAt, &lastLogin)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	u.TOTPEnabled = totpEnabled != 0
 	if lastLogin.Valid {
 		t := lastLogin.Time
 		u.LastLogin = &t
@@ -73,7 +83,7 @@ func (db *Database) GetUserByEmail(email string) (*User, error) {
 // ListUsers returns all operator accounts ordered by creation time.
 func (db *Database) ListUsers() ([]*User, error) {
 	rows, err := db.conn.Query(`
-		SELECT id, username, pass_hash, salt, role, email, created_at, updated_at, last_login
+		SELECT id, username, pass_hash, salt, role, email, totp_secret, totp_enabled, created_at, updated_at, last_login
 		FROM users ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -84,9 +94,11 @@ func (db *Database) ListUsers() ([]*User, error) {
 	for rows.Next() {
 		u := &User{}
 		var lastLogin sql.NullTime
-		if err := rows.Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.CreatedAt, &u.UpdatedAt, &lastLogin); err != nil {
+		var totpEnabled int
+		if err := rows.Scan(&u.ID, &u.Username, &u.PassHash, &u.Salt, &u.Role, &u.Email, &u.TOTPSecret, &totpEnabled, &u.CreatedAt, &u.UpdatedAt, &lastLogin); err != nil {
 			return nil, err
 		}
+		u.TOTPEnabled = totpEnabled != 0
 		if lastLogin.Valid {
 			t := lastLogin.Time
 			u.LastLogin = &t
@@ -127,6 +139,17 @@ func (db *Database) UpdateUserPassword(username, passHash, salt string) error {
 func (db *Database) UpdateUserEmail(username, email string) error {
 	_, err := db.conn.Exec(`UPDATE users SET email = ?, updated_at = ? WHERE username = ?`,
 		email, time.Now(), username)
+	return err
+}
+
+// UpdateUserTOTP sets a user's TOTP secret and enabled state.
+func (db *Database) UpdateUserTOTP(username, secret string, enabled bool) error {
+	enabledInt := 0
+	if enabled {
+		enabledInt = 1
+	}
+	_, err := db.conn.Exec(`UPDATE users SET totp_secret = ?, totp_enabled = ?, updated_at = ? WHERE username = ?`,
+		secret, enabledInt, time.Now(), username)
 	return err
 }
 

@@ -134,6 +134,9 @@ func (w *WebUI) handleUserReset(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]string{"error": err.Error()})
 		return
 	}
+	// Password reset is also an account-recovery path: clear any 2FA the user
+	// can no longer complete.
+	_ = w.auth.ClearTOTP(req.Username)
 	audit.Add(actor, "", "user reset-password", req.Username)
 	writeJSON(rw, map[string]string{"status": "reset"})
 }

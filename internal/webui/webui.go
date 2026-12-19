@@ -61,6 +61,10 @@ func (w *WebUI) Start() error {
 	mux.HandleFunc("/api/setup", w.auth.HandleSetup)
 	mux.HandleFunc("/api/auth/me", w.auth.HandleMe)
 	mux.HandleFunc("/api/auth/password", w.auth.AuthMiddleware(w.auth.HandleChangePassword))
+	mux.HandleFunc("/api/auth/2fa/status", w.auth.AuthMiddleware(w.auth.Handle2FAStatus))
+	mux.HandleFunc("/api/auth/2fa/setup", w.auth.AuthMiddleware(w.auth.Handle2FASetup))
+	mux.HandleFunc("/api/auth/2fa/enable", w.auth.AuthMiddleware(w.auth.Handle2FAEnable))
+	mux.HandleFunc("/api/auth/2fa/disable", w.auth.AuthMiddleware(w.auth.Handle2FADisable))
 
 	// User management (admin only)
 	mux.HandleFunc("/api/users", w.auth.AdminMiddleware(w.handleUsers))

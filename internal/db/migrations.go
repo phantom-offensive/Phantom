@@ -112,6 +112,8 @@ func (db *Database) migrate() error {
 			salt       TEXT NOT NULL,
 			role       TEXT NOT NULL DEFAULT 'operator',
 			email      TEXT NOT NULL DEFAULT '',
+			totp_secret TEXT NOT NULL DEFAULT '',
+			totp_enabled INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			last_login DATETIME DEFAULT NULL
@@ -129,6 +131,8 @@ func (db *Database) migrate() error {
 		`ALTER TABLE agents ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE agents ADD COLUMN implant_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0`,
 	}
 
 	for _, m := range migrations {
